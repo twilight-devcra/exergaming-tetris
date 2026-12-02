@@ -1,0 +1,124 @@
+// 설정과 판 기록을 이 태블릿의 localStorage 에 저장한다. 이름은 저장하지 않는다 (학년·반·번호만).
+const SETTINGS_KEY = 'pedalblocks.settings';
+const GAMES_KEY = 'pedalblocks.games';
+
+// 학년(1~9, 7~9 = 중1~3)을 학년 묶음으로
+export const GRADE_BANDS = [
+  { id: 'g12', label: '초 1–2학년', grades: [1, 2] },
+  { id: 'g34', label: '초 3–4학년', grades: [3, 4] },
+  { id: 'g56', label: '초 5–6학년', grades: [5, 6] },
+  { id: 'ms', label: '중학생', grades: [7, 8, 9] },
+];
+export const bandOf = (grade) => GRADE_BANDS.find((band) => band.grades.includes(grade)) || GRADE_BANDS[0];
+export const gradeLabel = (grade) => (grade <= 6 ? `초${grade}` : `중${grade - 6}`);
+
+export const DEFAULT_SETTINGS = {
+  variantId: 'v1',
+  bands: {
+    g12: { targetRpm: 50, startLevel: 1 },
+    g34: { targetRpm: 55, startLevel: 1 },
+    g56: { targetRpm: 60, startLevel: 2 },
+    ms: { targetRpm: 65, startLevel: 3 },
+  },
+  levelSeconds: 18,           // 이만큼마다 레벨이 하나 오른다 (V1, V2, V4)
+  maxSeconds: 300,            // 한 판 최대 시간
+  revolutionsPerPiece: 2.5,   // V3: 블록 하나에 필요한 바퀴 수
+  revolutionsPerRidePiece: 1.5, // V5: 달리기 구간에서 블록 하나에 필요한 바퀴 수
+  autoPauseSeconds: 8,        // 센서 연결 중 이만큼 안 밟으면 일시정지 (0 = 끔)
+  showSimulator: true,        // PC 테스트용 페달 시뮬레이터 표시
+};
+
+function readJson(key, fallback) {
+  try {
+    const text = localStorage.getItem(key);
+    return text ? JSON.parse(text) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장 공간이 없으면 이번 기록만 잃는다 */ }
+}
+
+export function loadSettings() {
+  const saved = readJson(SETTINGS_KEY, {});
+  return {
+    ...DEFAULT_SETTINGS,
+    ...saved,
+    bands: Object.fromEntries(Object.entries(DEFAULT_SETTINGS.bands)
+      .map(([id, defaults]) => [id, { ...defaults, ...(saved.bands || {})[id] }])),
+  };
+}
+
+export const saveSettings = (settings) => writeJson(SETTINGS_KEY, settings);
+export const loadGames = () => readJson(GAMES_KEY, []);
+
+export function saveGame(record) {
+  const games = loadGames();
+  games.push(record);
+  writeJson(GAMES_KEY, games);
+}
+
+export function updateGame(id, changes) {
+  const games = loadGames();
+  const game = games.find((candidate) => candidate.id === id);
+  if (!game) return;
+  Object.assign(game, changes);
+  writeJson(GAMES_KEY, games);
+}
+
+export const clearGames = () => writeJson(GAMES_KEY, []);
+
+// 이번 주 월요일 0시 (현지 시각)
+export function weekStart(now = new Date()) {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  return start.getTime();
+}
+
+const studentKey = (game) => `${game.grade}-${game.classNo}-${game.studentNo}`;
+
+export function personalBest(variantId, player) {
+  return loadGames()
+    .filter((game) => game.variantId === variantId && studentKey(game) === studentKey(player))
+    .reduce((best, game) => Math.max(best, game.score), 0);
+}
+
+// 같은 학년 반끼리 이번 주 순위. 반 점수 = 그 반 학생마다의 이번 주 최고 점수의 평균
+// (많이 한 반이 아니라 잘한 반이 이긴다). 변형마다 따로 센다
+export function classStandings(variantId, grade) {
+  const since = weekStart();
+  const bestByStudent = new Map();
+  for (const game of loadGames()) {
+    if (game.variantId !== variantId || game.grade !== grade || game.startedAt < since) continue;
+    const key = studentKey(game);
+    bestByStudent.set(key, Math.max(bestByStudent.get(key) || 0, game.score));
+  }
+  const classes = new Map();
+  for (const [key, best] of bestByStudent) {
+    const classNo = Number(key.split('-')[1]);
+    const entry = classes.get(classNo) || { classNo, total: 0, students: 0 };
+    entry.total += best;
+    entry.students++;
+    classes.set(classNo, entry);
+  }
+  return [...classes.values()]
+    .map((entry) => ({ ...entry, average: Math.round(entry.total / entry.students) }))
+    .sort((first, second) => second.average - first.average);
+}
+
+export function gamesCsv() {
+  const columns = ['id', 'startedAt', 'variantId', 'grade', 'classNo', 'studentNo', 'score', 'lines', 'level', 'durationSec',
+    'endReason', 'averageRpm', 'targetRpm', 'shareAtTarget', 'pedalSource', 'rating', 'playedAgain'];
+  const games = loadGames();
+  // 다시 했는가: 같은 학생이 10분 안에 다음 판을 시작했으면 1
+  const rows = games.map((game, index) => {
+    const next = games.slice(index + 1).find((later) => studentKey(later) === studentKey(game));
+    const playedAgain = next && next.startedAt - game.startedAt < 10 * 60 * 1000 ? 1 : 0;
+    const values = { ...game, startedAt: new Date(game.startedAt).toISOString(), playedAgain };
+    return columns.map((column) => (values[column] ?? '')).join(',');
+  });
+  return [columns.join(','), ...rows].join('\n');
+}
