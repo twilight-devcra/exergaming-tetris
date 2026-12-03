@@ -146,7 +146,8 @@ const App = {
 
   startCountdown() {
     const VariantClass = variantById(this.settings.variantId);
-    this.game = new Game(VariantClass, this.gameSettings(), Date.now());
+    this.game = new Game(VariantClass, this.gameSettings(), VariantClass.courseSeed ? VariantClass.courseSeed() : Date.now());
+    if (this.game.variant.loadField) this.game.variant.loadField(this.player, loadGames());
     this.renderer.playerLabel = `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`;
     this.renderer.resetRound();
     this.renderer.personalBest = personalBest(VariantClass.id, this.player);
@@ -211,7 +212,9 @@ const App = {
     const reasons = { time: '시간이 다 됐어요!', quit: '그만했어요', blocked: '블록이 꼭대기까지 쌓였어요', lockout: '블록이 꼭대기까지 쌓였어요', garbage: '방해 줄에 밀려났어요' };
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
-    $('#result-score').textContent = record.score.toLocaleString('ko-KR');
+    const isRace = Array.isArray(record.distanceTrace);
+    $('#result-score').textContent = record.score.toLocaleString('ko-KR') + (isRace ? ' m' : '');
+    if (isRace) $('#result-reason').textContent = `${record.place}위 / ${record.fieldSize}명 · 크래시 ${record.crashes}번 · 블록 점수 ${record.puzzleScore.toLocaleString('ko-KR')}`;
     $('#result-best').classList.toggle('new-best', record.score > previousBest);
     $('#result-best').textContent = record.score > previousBest && previousBest > 0 ? '새 최고 기록!'
       : previousBest > 0 ? `내 최고 기록 ${previousBest.toLocaleString('ko-KR')}` : '첫 기록!';

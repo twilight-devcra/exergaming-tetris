@@ -78,10 +78,9 @@ export class Renderer {
       if (event.type === 'clear') {
         this.combo++;
         this.effects.push({ kind: 'flash', rows: event.rows, timer: 0.35 });
-        this.effects.push({ kind: 'callout', word: CLEAR_WORDS[event.count] || '', color: CLEAR_COLORS[event.count] || THEME.text,
-          points: event.points, multiplier: event.multiplier, combo: this.combo, timer: 1.2 });
-        this.pushFeed(`${CLEAR_WORDS[event.count]}  +${event.points.toLocaleString('ko-KR')}`, CLEAR_COLORS[event.count]);
-        if (this.combo >= 2) this.pushFeed(`COMBO ×${this.combo}`, THEME.accent);
+        this.effects.push({ kind: 'callout', title: CLEAR_WORDS[event.count] || '', color: CLEAR_COLORS[event.count] || THEME.text,
+          sub: `+${event.points.toLocaleString('ko-KR')}${event.multiplier > 1 ? `  ×${event.multiplier}` : ''}${this.combo >= 2 ? `  ·  COMBO ×${this.combo}` : ''}`,
+          timer: 1.6, duration: 1.6 });
         for (const row of event.rows) {
           for (let i = 0; i < 8 + event.count * 3; i++) {
             const fromLeft = Math.random() < 0.5;
@@ -91,6 +90,14 @@ export class Renderer {
           }
         }
         this.shake = Math.max(this.shake, 0.06 + event.count * 0.03);
+      } else if (event.type === 'banner') {
+        // 변형이 보내는 큰 띠 (추월, 한 바퀴 등). 새 띠가 오면 이전 띠는 지운다
+        this.effects = this.effects.filter((effect) => effect.kind !== 'banner');
+        this.effects.push({ kind: 'banner', title: event.title, sub: event.sub, color: event.color, strong: event.strong, timer: 1.8, duration: 1.8 });
+      } else if (event.type === 'feed') {
+        // 변형이 보내는 알림 (js/variants/v3r-race.js 등)
+        this.pushFeed(event.text, event.color);
+        if (event.shake) this.shake = Math.max(this.shake, 0.3);
       } else if (event.type === 'garbage') {
         this.shake = 0.22;
         this.effects.push({ kind: 'junk', timer: 0.4 });
@@ -130,7 +137,7 @@ export class Renderer {
   watchGame(game, deltaSeconds) {
     if (this.lastLevel !== null && game.level > this.lastLevel) this.pushFeed(`LEVEL UP  ·  LV ${game.level}`, THEME.accent);
     this.lastLevel = game.level;
-    if (!this.beatBest && this.personalBest > 0 && game.engine.score > this.personalBest) {
+    if (!this.beatBest && this.personalBest > 0 && game.variant.rankValue() > this.personalBest) {
       this.beatBest = true;
       this.pushFeed('NEW PB  ·  최고 기록 돌파', THEME.good);
     }
@@ -241,9 +248,9 @@ export class Renderer {
     context.restore();
     this.drawLeftPanel(game);
     this.drawRightPanel(game);
+    game.variant.drawBoardSurround(this.painter, this.board);
     if (this.topCells) game.variant.drawTopStrip(this.painter, this.strip, this.board);
     this.drawParticles();
-    this.drawCallouts();
     if (overlay) this.drawOverlay(overlay);
   }
 
@@ -368,29 +375,29 @@ export class Renderer {
     context.globalAlpha = 1;
   }
 
-  // 줄을 지우면 보드 가운데에 기울어진 띠와 글자가 미끄러져 들어온다
-  drawCallouts() {
-    const { context, painter, board, cell } = this;
-    const effect = this.effects.filter((item) => item.kind === 'callout').pop();
-    if (!effect) return;
-    const age = 1.2 - effect.timer;
-    const enter = easeOut(Math.min(1, age / 0.18));
-    const fade = Math.min(1, effect.timer / 0.25);
-    const centerX = board.x + board.width / 2;
-    const centerY = board.y + board.height * 0.4;
+  // 큰 알림 (줄 지우기, 추월, 한 바퀴): 보드를 가리지 않도록 왼쪽 칸의 알림 피드 맨 위에 크게.
+  // 보드 쪽(오른쪽)에서 미끄러져 들어오고, 끝날 때 흐려진다
+  drawHero(effect, rect) {
+    const { context, painter, cell } = this;
+    const age = effect.duration - effect.timer;
+    const enter = easeOut(Math.min(1, age / 0.2));
+    const fade = Math.min(1, effect.timer / 0.3);
+    const x = rect.x + (1 - enter) * rect.width * 0.5;
     context.save();
-    context.globalAlpha = fade;
-    const bandWidth = board.width * 0.95 * enter;
-    painter.slant(centerX - bandWidth / 2, centerY - cell * 1.15, bandWidth, cell * 1.6, withAlpha(effect.color === THEME.text ? '#ffffff' : effect.color, 0.16));
-    context.fillStyle = effect.color;
-    context.fillRect(centerX - bandWidth / 2, centerY + cell * 0.45, bandWidth, 2);
-    const slide = (1 - enter) * cell * 3;
-    painter.text(effect.word, centerX - slide, centerY + cell * 0.2, { size: 1.5, display: true, align: 'center', color: effect.color, spacing: 0.06, glow: effect.color });
-    const points = `+${effect.points.toLocaleString('ko-KR')}${effect.multiplier > 1 ? `  ×${effect.multiplier}` : ''}`;
-    painter.text(points, centerX + slide, centerY + cell * 1.35, { size: 0.75, hud: true, weight: 700, align: 'center', color: THEME.text });
-    if (effect.combo >= 2) {
-      painter.text(`COMBO ×${effect.combo}`, centerX, centerY + cell * 2.3, { size: 0.6, hud: true, weight: 700, align: 'center', color: THEME.accent, spacing: 0.1 });
-    }
+    context.beginPath();
+    context.rect(rect.x, rect.y - 2, rect.width, rect.height + 4);
+    context.clip();
+    context.globalAlpha = fade * (0.4 + 0.6 * enter);
+    const color = effect.color === THEME.text ? '#ffffff' : effect.color;
+    painter.slant(x + rect.height * 0.15, rect.y, rect.width - rect.height * 0.3, rect.height, withAlpha(color, 0.94), 0.15);
+    // 제목은 칸 너비에 맞게 줄인다
+    const maxWidth = rect.width - cell * 1.1;
+    let size = Math.min(0.9, (rect.height / cell) * 0.5);
+    context.font = `italic 700 ${Math.round(size * cell)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+    const measured = context.measureText(effect.title).width;
+    if (measured > maxWidth) size *= maxWidth / measured;
+    painter.text(effect.title, x + cell * 0.55, rect.y + rect.height * 0.55, { size, display: true, color: '#06090d' });
+    if (effect.sub) painter.label(effect.sub, x + cell * 0.55, rect.y + rect.height * 0.85, { size: 0.36, color: 'rgba(6,9,13,0.8)' });
     context.restore();
   }
 
@@ -399,15 +406,25 @@ export class Renderer {
     const left = this.leftX;
     const width = this.sideWidth;
     const right = left + width - cell * 0.5;
-    const holdRect = { x: left, y: this.board.y, width, height: cell * 4 };
+    const holdRect = { x: left, y: this.board.y, width, height: cell * 3.6 };
     const holdTop = painter.panel(holdRect, 'HOLD');
     if (game.engine.holdType) {
-      painter.piece(game.engine.holdType, left + width / 2, holdTop + cell * 1.05, cell * 0.85, game.engine.holdUsed ? 0.3 : 1);
+      painter.piece(game.engine.holdType, left + width / 2, holdTop + cell * 0.9, cell * 0.8, game.engine.holdUsed ? 0.3 : 1);
     }
-    const statsRect = { x: left, y: holdRect.y + holdRect.height + cell * 0.4, width, height: cell * 6.9 };
-    let cursorY = painter.panel(statsRect, 'SCORE');
-    painter.text(game.engine.score.toLocaleString('ko-KR'), right, cursorY + cell * 1.2,
-      { size: 1.45, display: true, align: 'right', color: THEME.text });
+    const headline = game.variant.headline();
+    const usesLevel = game.variant.usesLevel();
+    const statsRect = { x: left, y: holdRect.y + holdRect.height + cell * 0.4, width,
+      height: cell * ((headline ? 7.85 : 6.9) - (usesLevel ? 0 : 0.95)) };
+    let cursorY = painter.panel(statsRect, headline ? headline.label : 'SCORE');
+    if (headline) {
+      painter.label(headline.unit, right, cursorY + cell * 1.2, { align: 'right', size: 0.5 });
+      context.font = `600 ${Math.round(0.5 * cell)}px "Chakra Petch", sans-serif`;
+      const unitWidth = context.measureText(headline.unit).width + cell * 0.2;
+      painter.text(headline.value, right - unitWidth, cursorY + cell * 1.2, { size: 1.45, display: true, align: 'right', color: THEME.text });
+    } else {
+      painter.text(game.engine.score.toLocaleString('ko-KR'), right, cursorY + cell * 1.2,
+        { size: 1.45, display: true, align: 'right', color: THEME.text });
+    }
     cursorY += cell * 1.75;
     context.fillStyle = 'rgba(255,255,255,0.07)';
     context.fillRect(left + cell * 0.5, cursorY, width - cell, 1);
@@ -417,8 +434,9 @@ export class Renderer {
       painter.text(value, right, cursorY + cell * 0.05, { size: 0.75, hud: true, weight: 700, align: 'right', color });
       cursorY += cell * 0.95;
     };
+    if (headline) row('SCORE', game.engine.score.toLocaleString('ko-KR'));
     row('LINES', String(game.engine.lines));
-    row('LEVEL', String(game.level), THEME.accent);
+    if (usesLevel) row('LEVEL', String(game.level), THEME.accent);
     const remaining = Math.max(0, game.settings.maxSeconds - game.elapsed);
     row('TIME', `${Math.floor(game.elapsed / 60)}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`);
     painter.label(`${Math.ceil(remaining / 60)} MIN LEFT`, right, cursorY - cell * 0.3, { align: 'right', size: 0.36 });
@@ -442,7 +460,17 @@ export class Renderer {
         { size: 0.52, weight: 700, color: THEME.warn }));
       feedBottom = alertY - cell * 0.4;
     }
-    this.drawFeed({ x: left, y: statsRect.y + statsRect.height + cell * 0.4, width, bottom: feedBottom });
+    // 큰 알림이 있으면 피드 맨 위에 (가장 최근 것 하나)
+    let feedTop = statsRect.y + statsRect.height + cell * 0.4;
+    const hero = this.effects.filter((effect) => effect.kind === 'callout' || effect.kind === 'banner').pop();
+    if (hero) {
+      const heroHeight = Math.min(cell * 1.6, feedBottom - feedTop);
+      if (heroHeight >= cell * 1.1) {
+        this.drawHero(hero, { x: left, y: feedTop, width, height: heroHeight });
+        feedTop += heroHeight + cell * 0.3;
+      }
+    }
+    this.drawFeed({ x: left, y: feedTop, width, bottom: feedBottom });
   }
 
   // 알림 피드: 새 알림이 위로, 오래된 것은 흐려진다
@@ -477,7 +505,7 @@ export class Renderer {
     painter.panel(rect, null, { accent: THEME.good });
     painter.label('PLAYER', left, rect.y + cell * 0.8);
     painter.text(this.playerLabel || '-', left, rect.y + cell * 1.5, { size: 0.6, weight: 700 });
-    const score = game.engine.score;
+    const score = game.variant.rankValue();
     if (this.personalBest > 0) {
       const beaten = score > this.personalBest;
       painter.label(beaten ? 'NEW PB' : `PB ${this.personalBest.toLocaleString('ko-KR')}`, left, rect.y + cell * 2.2,

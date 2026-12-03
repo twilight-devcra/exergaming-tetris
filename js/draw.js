@@ -16,7 +16,7 @@ export const PIECE_COLORS = {
 
 export const THEME = {
   background: '#0b1016',
-  panel: 'rgba(16, 24, 34, 0.9)',
+  panel: 'rgba(16, 24, 34, 0.97)',
   panelEdge: 'rgba(255, 255, 255, 0.12)',
   boardBackground: '#080c11',
   grid: 'rgba(255, 255, 255, 0.045)',

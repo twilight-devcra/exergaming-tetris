@@ -111,7 +111,8 @@ export function classStandings(variantId, grade) {
 
 export function gamesCsv() {
   const columns = ['id', 'startedAt', 'variantId', 'grade', 'classNo', 'studentNo', 'score', 'lines', 'level', 'durationSec',
-    'endReason', 'averageRpm', 'targetRpm', 'shareAtTarget', 'pedalSource', 'rating', 'playedAgain'];
+    'endReason', 'averageRpm', 'targetRpm', 'shareAtTarget', 'pedalSource', 'rating', 'playedAgain',
+    'puzzleScore', 'courseId', 'place', 'fieldSize', 'crashes']; // 마지막 다섯 칸은 V3r 레이스만
   const games = loadGames();
   // 다시 했는가: 같은 학생이 10분 안에 다음 판을 시작했으면 1
   const rows = games.map((game, index) => {

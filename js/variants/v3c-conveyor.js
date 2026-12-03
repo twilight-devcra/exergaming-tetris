@@ -25,6 +25,7 @@ export class ConveyorSupply extends PieceSupply {
     for (let i = 0; i < this.stock; i++) this.hangers.push({ x: i * ConveyorSupply.SPACING, swing: 0, swingVelocity: 0 });
     this.drops = [];    // 고리에서 떨어져 보드로 들어가는 블록 { type, x, swing, time }
     this.pressFlash = 0;
+    this.showDropMarker = true;
   }
 
   get frontArrived() { return this.hangers.length > 0 && this.hangers[0].x === 0; }
@@ -98,8 +99,9 @@ export class ConveyorSupply extends PieceSupply {
     context.fillStyle = running ? withAlpha(THEME.accent, 0.8) : 'rgba(255,255,255,0.25)';
     for (let x = railRight - shift; x > railLeft + unit * 0.1; x -= linkGap) context.fillRect(x - unit * 0.1, railY - 1, unit * 0.2, 2);
 
-    // 투입구 표시 (보드 가운데 위): 도착하면 라임색 꺾쇠가 깜빡인다
+    // 투입구 표시 (보드 가운데 위): 도착하면 라임색 꺾쇠가 깜빡인다. 보드 둘레에 길을 그리는 변형은 끈다
     const ready = this.frontArrived;
+    if (this.showDropMarker) {
     const markY = strip.y + strip.height - unit * 0.35;
     context.strokeStyle = ready ? THEME.good : 'rgba(255,255,255,0.25)';
     context.globalAlpha = ready ? 0.6 + 0.4 * Math.sin(painter.time * 10) : 1;
@@ -113,6 +115,7 @@ export class ConveyorSupply extends PieceSupply {
     }
     context.globalAlpha = 1;
     painter.label(ready ? 'DROP READY' : 'DROP', dropX - unit * 0.6, markY - unit * 0.05, { align: 'right', size: 0.34, color: ready ? THEME.good : THEME.quiet });
+    }
 
     // 고리에 걸린 블록
     this.hangers.forEach((hanger, index) => {

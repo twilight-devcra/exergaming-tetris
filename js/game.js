@@ -96,6 +96,7 @@ export class Game {
       targetRpm: this.targetRpm,
       rpmTrace: this.stats.rpmTrace,
       seed: this.seed,
+      ...this.variant.summaryExtras(),
     };
   }
 }
