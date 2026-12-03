@@ -148,7 +148,8 @@ const App = {
     const VariantClass = variantById(this.settings.variantId);
     this.game = new Game(VariantClass, this.gameSettings(), Date.now());
     this.renderer.playerLabel = `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`;
-    this.renderer.effects = [];
+    this.renderer.resetRound();
+    this.renderer.personalBest = personalBest(VariantClass.id, this.player);
     this.countdown = COUNTDOWN_SECONDS;
     this.idleSeconds = 0;
     this.lastRevolutions = this.pedalInput.pedal.revolutions;
@@ -211,6 +212,7 @@ const App = {
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
     $('#result-score').textContent = record.score.toLocaleString('ko-KR');
+    $('#result-best').classList.toggle('new-best', record.score > previousBest);
     $('#result-best').textContent = record.score > previousBest && previousBest > 0 ? '새 최고 기록!'
       : previousBest > 0 ? `내 최고 기록 ${previousBest.toLocaleString('ko-KR')}` : '첫 기록!';
     const minutes = Math.floor(record.durationSec / 60);
@@ -226,7 +228,7 @@ const App = {
     if (myIndex >= 6) rows.push(standings[myIndex]);
     $('#result-standings').innerHTML = '<tr><th>순위</th><th>반</th><th>반 점수</th><th>참여</th></tr>' + rows.map((entry) => {
       const rank = standings.indexOf(entry) + 1;
-      return `<tr class="${entry.classNo === record.classNo ? 'mine' : ''}"><td>${rank}위</td><td>${entry.classNo}반</td>`
+      return `<tr class="${entry.classNo === record.classNo ? 'mine' : ''}"><td><span class="rank rank-${rank}">${rank}</span></td><td>${entry.classNo}반</td>`
         + `<td>${entry.average.toLocaleString('ko-KR')}</td><td>${entry.students}명</td></tr>`;
     }).join('');
     document.querySelectorAll('.rating .face').forEach((face) => face.classList.remove('selected'));
@@ -377,7 +379,7 @@ const App = {
         this.setPaused(true);
       } else {
         this.game.update(deltaSeconds, actions, rpm, revolutionsDelta);
-        this.renderer.addEvents(this.game.frameEvents);
+        this.renderer.addEvents(this.game.frameEvents, this.game);
         this.checkAutoPause(deltaSeconds, rpm);
         if (this.game.over) this.finishGame();
       }
@@ -399,7 +401,7 @@ const App = {
       overlay = { big: String(Math.ceil(this.countdown)), title: this.game.variant.constructor.title,
         lines: [...this.game.variant.constructor.howTo, '페달을 밟으며 준비하세요!'] };
     }
-    this.renderer.draw(inGame ? this.game : null, overlay);
+    this.renderer.draw(inGame ? this.game : null, overlay, deltaSeconds);
     requestAnimationFrame((nextTime) => this.frame(nextTime));
   },
 

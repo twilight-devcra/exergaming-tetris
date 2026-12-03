@@ -41,6 +41,7 @@ Choose the active variant in 설정. Each is one file in `js/variants/`, and its
 | V1 Pedal Gravity | `v1-gravity.js` | Holds back fall speed (up to ×3 when stopped) |
 | V2 Power Meter | `v2-power.js` | Fills a meter for slow-time / swap piece / clear bottom row |
 | V3 Piece Supply | `v3-supply.js` | Builds the next piece (queue capped at 3); junk rows rise on a timer |
+| V3c Block Conveyor | `v3c-conveyor.js` | Same rules as V3, shown as an overhead conveyor above the board: the factory builds each piece cell by cell, and hooks carry it to the drop point. A piece enters only once its hook arrives, and the belt runs faster the harder you pedal |
 | V4 Interval Zones | `v4-zones.js` | Hits cruise/sprint zones for ×2/×3 points; missing them adds junk rows |
 | V5 Ride & Build | `v5-ride-build.js` | Ride phase stocks pieces; build phase places them |
 
@@ -51,7 +52,8 @@ Settings shared by all variants (target RPM and start level per grade band, leve
 - `js/engine.js` — puzzle rules: the standard rotation system with wall kicks, 7-bag randomizer, hold, ghost piece, lock delay, junk rows. Seeded RNG so a game can be replayed later.
 - `js/game.js` — one game: engine + variant + time-based level + pedal stats.
 - `js/pedal/` — the Cardio-P pedal over Web Bluetooth, copied from `exergaming-web-prototype` (`pedal-link.js`, `cadence-est.js`), plus simulation (`pedal.js`, `pedal-input.js`).
-- `js/renderer.js`, `js/draw.js` — canvas drawing. All art is drawn in code with this game's own color palette.
+- `js/renderer.js`, `js/draw.js` — canvas drawing in an esports-HUD style (modeled on what Korean elementary and middle schoolers play: Brawl Stars, Roblox, Valorant): a dark base, chamfered panels, one neon accent per state, flat beveled blocks, English HUD labels (SCORE, NEXT, RPM). Line clears show a slanted SINGLE–QUAD callout with a combo count. A feed on the left logs clears, combos, junk rows, level-ups, boost or slowdown, and beating the personal best. The player card tracks progress toward that personal best. The perspective floor grid moves with pedaling. All art is drawn in code with this game's own color palette.
+- Fonts are Chakra Petch (numbers and Latin letters) and Noto Sans KR from Google Fonts. Offline, the page falls back to system fonts.
 - `js/storage.js` — settings and game log in localStorage, weekly class standings, CSV export.
 - `tools/simulate.mjs` — headless smoke test: a simple bot plays every variant at several cadences (`node tools/simulate.mjs`).
 

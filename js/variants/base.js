@@ -19,6 +19,8 @@ export class Variant {
   drawBoardOverlay(painter, rect) {}       // eslint-disable-line no-unused-vars
   frameWarmth() { return 0; }              // 0 = 평소, 1 = 위험 (테두리가 붉어진다)
   statusText() { return ''; }              // 보드 아래 한 줄 안내
+  topStripCells() { return 0; }            // 보드 위에 띠가 필요하면 그 높이 (칸)
+  drawTopStrip(painter, strip, board) {}   // eslint-disable-line no-unused-vars
 }
 
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));

@@ -1,9 +1,17 @@
-// 게임 화면 (캔버스). 가로 화면: 왼쪽 패널(홀드·점수) | 보드 | 오른쪽 패널(다음 블록·변형 패널)
+// 게임 화면 (캔버스). 가로 화면: 왼쪽(홀드·점수·알림 피드·플레이어 카드) | 보드 | 오른쪽(다음 블록·변형 패널)
+// 스타일: e스포츠 HUD (js/draw.js)
 import { BOARD_WIDTH, VISIBLE_ROWS, HIDDEN_ROWS, pieceCells } from './engine.js';
-import { Painter, PIECE_COLORS, THEME } from './draw.js';
+import { Painter, PIECE_COLORS, THEME, withAlpha } from './draw.js';
 
 const SIDE_CELLS = 6.5;
 const GAP_CELLS = 0.75;
+const CLEAR_WORDS = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'QUAD'];
+const CLEAR_COLORS = ['', THEME.text, THEME.accent, THEME.good, THEME.warn];
+const FEED_SECONDS = 5;
+const FEED_MAX = 5;
+
+const random = (low, high) => low + Math.random() * (high - low);
+const easeOut = (p) => 1 - (1 - p) ** 3;
 
 export class Renderer {
   constructor(canvas) {
@@ -11,10 +19,28 @@ export class Renderer {
     this.context = canvas.getContext('2d');
     this.painter = new Painter(this.context);
     this.distance = 0;   // 배경이 흘러간 거리 (페달 속도에 비례)
+    this.time = 0;
+    this.rpm = 0;
     this.effects = [];   // { kind, timer, ... }
+    this.particles = []; // 줄 지울 때 튀는 조각 { x, y, vx, vy, color, size, life, age }
     this.shake = 0;
+    this.topCells = 0;   // 변형이 보드 위에 쓰는 띠 높이 (칸)
+    this.personalBest = 0; // main 이 판마다 정한다 (0 = 기록 없음)
+    this.resetRound();
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // 판이 새로 시작할 때 화면 상태를 비운다
+  resetRound() {
+    this.effects = [];
+    this.particles = [];
+    this.feed = [];       // 알림 피드 { text, color, age }
+    this.combo = 0;
+    this.beatBest = false;
+    this.lastLevel = null;
+    this.speedState = null; // 'boost' | 'low' | null
+    this.speedTimer = 0;
   }
 
   resize() {
@@ -24,77 +50,200 @@ export class Renderer {
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const cell = Math.floor(Math.min((this.height * 0.92) / VISIBLE_ROWS, (this.width * 0.96) / (BOARD_WIDTH + 2 * (SIDE_CELLS + GAP_CELLS))));
+    const rows = VISIBLE_ROWS + this.topCells;
+    const cell = Math.floor(Math.min((this.height * 0.92) / rows, (this.width * 0.96) / (BOARD_WIDTH + 2 * (SIDE_CELLS + GAP_CELLS))));
     this.cell = cell;
     this.painter.unit = cell;
-    this.board = { x: Math.round(this.width / 2 - (BOARD_WIDTH * cell) / 2), y: Math.round((this.height - VISIBLE_ROWS * cell) / 2),
+    this.board = { x: Math.round(this.width / 2 - (BOARD_WIDTH * cell) / 2), y: Math.round((this.height - rows * cell) / 2 + this.topCells * cell),
       width: BOARD_WIDTH * cell, height: VISIBLE_ROWS * cell };
     const sideWidth = SIDE_CELLS * cell;
     this.leftX = this.board.x - GAP_CELLS * cell - sideWidth;
     this.rightX = this.board.x + this.board.width + GAP_CELLS * cell;
     this.sideWidth = sideWidth;
+    this.strip = { x: 0, y: this.board.y - this.topCells * cell, width: this.width, height: this.topCells * cell };
+  }
+
+  pushFeed(text, color = THEME.text) {
+    this.feed.unshift({ text, color, age: 0 });
+    this.feed.length = Math.min(this.feed.length, FEED_MAX);
   }
 
   // 게임 이벤트로 화면 효과를 건다
-  addEvents(events) {
+  addEvents(events, game = null) {
+    const { cell, board } = this;
+    const cellY = (row) => board.y + (row - HIDDEN_ROWS) * cell;
+    const hardDrop = events.find((event) => event.type === 'hardDrop');
+    const cleared = events.some((event) => event.type === 'clear');
     for (const event of events) {
       if (event.type === 'clear') {
-        this.effects.push({ kind: 'flash', rows: event.rows, timer: 0.3 });
-        const label = event.multiplier > 1 ? `+${event.points}  ×${event.multiplier}` : `+${event.points}`;
-        this.effects.push({ kind: 'float', text: label, timer: 1.1, count: event.count });
+        this.combo++;
+        this.effects.push({ kind: 'flash', rows: event.rows, timer: 0.35 });
+        this.effects.push({ kind: 'callout', word: CLEAR_WORDS[event.count] || '', color: CLEAR_COLORS[event.count] || THEME.text,
+          points: event.points, multiplier: event.multiplier, combo: this.combo, timer: 1.2 });
+        this.pushFeed(`${CLEAR_WORDS[event.count]}  +${event.points.toLocaleString('ko-KR')}`, CLEAR_COLORS[event.count]);
+        if (this.combo >= 2) this.pushFeed(`COMBO ×${this.combo}`, THEME.accent);
+        for (const row of event.rows) {
+          for (let i = 0; i < 8 + event.count * 3; i++) {
+            const fromLeft = Math.random() < 0.5;
+            this.particles.push({ x: fromLeft ? board.x : board.x + board.width, y: cellY(row) + Math.random() * cell,
+              vx: (fromLeft ? -1 : 1) * random(6, 18) * cell, vy: random(-3, 3) * cell,
+              color: Math.random() < 0.5 ? '#ffffff' : CLEAR_COLORS[event.count] || THEME.accent, size: random(0.3, 0.9) * cell, life: random(0.25, 0.5), age: 0 });
+          }
+        }
+        this.shake = Math.max(this.shake, 0.06 + event.count * 0.03);
       } else if (event.type === 'garbage') {
-        this.shake = 0.25;
+        this.shake = 0.22;
+        this.effects.push({ kind: 'junk', timer: 0.4 });
+        this.pushFeed(`방해 줄 +${event.count}`, THEME.danger);
       } else if (event.type === 'hardDrop') {
         this.shake = Math.max(this.shake, 0.08);
+      } else if (event.type === 'lock') {
+        if (!cleared) this.combo = 0;
+        if (hardDrop && hardDrop.distance > 0) {
+          const type = game?.engine.grid[event.cells[0][1]]?.[event.cells[0][0]] || 'I';
+          this.effects.push({ kind: 'trail', cells: event.cells, distance: hardDrop.distance, color: PIECE_COLORS[type], timer: 0.22 });
+        }
       }
     }
   }
 
   advance(deltaSeconds, rpm) {
     this.distance += rpm * deltaSeconds;
+    this.rpm = rpm;
+    this.time += deltaSeconds;
+    this.painter.time = this.time;
     this.shake = Math.max(0, this.shake - deltaSeconds);
     for (const effect of this.effects) effect.timer -= deltaSeconds;
     this.effects = this.effects.filter((effect) => effect.timer > 0);
-  }
-
-  drawBackground() {
-    const context = this.context;
-    const gradient = context.createLinearGradient(0, 0, 0, this.height);
-    gradient.addColorStop(0, '#1b2350');
-    gradient.addColorStop(1, '#10152c');
-    context.fillStyle = gradient;
-    context.fillRect(0, 0, this.width, this.height);
-    // 언덕 두 겹이 페달 속도만큼 흘러간다
-    this.drawHills(this.height * 0.78, this.height * 0.07, 0.6, 'rgba(108,184,255,0.08)', 380);
-    this.drawHills(this.height * 0.86, this.height * 0.06, 1.4, 'rgba(94,230,176,0.08)', 260);
-  }
-
-  drawHills(baseY, amplitude, speed, color, wavelength) {
-    const context = this.context;
-    const shift = (this.distance * speed) % wavelength;
-    context.fillStyle = color;
-    context.beginPath();
-    context.moveTo(0, this.height);
-    for (let x = 0; x <= this.width + 20; x += 20) {
-      context.lineTo(x, baseY - Math.sin(((x + shift) / wavelength) * Math.PI * 2) * amplitude);
+    for (const particle of this.particles) {
+      particle.age += deltaSeconds;
+      particle.x += particle.vx * deltaSeconds;
+      particle.y += particle.vy * deltaSeconds;
+      particle.vx *= 1 - 4 * deltaSeconds;
     }
-    context.lineTo(this.width, this.height);
-    context.fill();
+    this.particles = this.particles.filter((particle) => particle.age < particle.life);
+    for (const entry of this.feed) entry.age += deltaSeconds;
+    this.feed = this.feed.filter((entry) => entry.age < FEED_SECONDS);
   }
 
-  draw(game, overlay = null) {
+  // 레벨·속도·개인 기록 변화를 알림 피드에 올린다
+  watchGame(game, deltaSeconds) {
+    if (this.lastLevel !== null && game.level > this.lastLevel) this.pushFeed(`LEVEL UP  ·  LV ${game.level}`, THEME.accent);
+    this.lastLevel = game.level;
+    if (!this.beatBest && this.personalBest > 0 && game.engine.score > this.personalBest) {
+      this.beatBest = true;
+      this.pushFeed('NEW PB  ·  최고 기록 돌파', THEME.good);
+    }
+    const ratio = game.rpm / game.targetRpm;
+    const zone = ratio >= 0.9 ? 'boost' : ratio < 0.6 ? 'low' : 'mid';
+    this.speedTimer = zone === this.pendingZone ? this.speedTimer + deltaSeconds : 0;
+    this.pendingZone = zone;
+    if (this.speedTimer > 1.5 && zone !== this.speedState) {
+      if (zone === 'boost' && this.speedState !== null) this.pushFeed('BOOST  ·  목표 속도 도달', THEME.good);
+      if (zone === 'low' && this.speedState !== null) this.pushFeed('속도 저하  ·  페달을 더 빨리', THEME.warn);
+      this.speedState = zone;
+    }
+  }
+
+  // ---------- 배경: 어두운 바탕 + 페달만큼 다가오는 원근 바닥 격자 ----------
+  drawBackground() {
+    const { context, width, height } = this;
+    const gradient = context.createLinearGradient(0, 0, 0, height);
+    gradient.addColorStop(0, '#0e151d');
+    gradient.addColorStop(1, '#070a0e');
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, width, height);
+
+    const intensity = Math.min(1, this.rpm / 70);
+    const horizon = height * 0.58;
+    const vanishX = width / 2;
+    context.save();
+    context.beginPath();
+    context.rect(0, horizon, width, height - horizon);
+    context.clip();
+    const floor = context.createLinearGradient(0, horizon, 0, height);
+    floor.addColorStop(0, 'rgba(34,229,255,0)');
+    floor.addColorStop(1, `rgba(34,229,255,${0.05 + intensity * 0.05})`);
+    context.fillStyle = floor;
+    context.fillRect(0, horizon, width, height - horizon);
+    context.strokeStyle = `rgba(34,229,255,${0.07 + intensity * 0.1})`;
+    context.lineWidth = 1;
+    for (let i = -24; i <= 24; i++) {
+      context.beginPath();
+      context.moveTo(vanishX, horizon);
+      context.lineTo(vanishX + i * width * 0.12, height);
+      context.stroke();
+    }
+    const travel = (this.distance * 0.012) % 1;
+    for (let i = 0; i < 14; i++) {
+      const depth = (i + travel) / 14;
+      const y = horizon + (height - horizon) * depth ** 2.2;
+      context.globalAlpha = depth;
+      context.beginPath();
+      context.moveTo(0, y);
+      context.lineTo(width, y);
+      context.stroke();
+    }
+    context.restore();
+    context.globalAlpha = 1;
+    // 지평선의 가는 빛
+    const glow = context.createLinearGradient(0, 0, width, 0);
+    glow.addColorStop(0, 'rgba(34,229,255,0)');
+    glow.addColorStop(0.5, `rgba(34,229,255,${0.25 + intensity * 0.3})`);
+    glow.addColorStop(1, 'rgba(34,229,255,0)');
+    context.fillStyle = glow;
+    context.fillRect(0, horizon - 1, width, 2);
+
+    // 위쪽의 가는 사선 장식
+    context.strokeStyle = 'rgba(255,255,255,0.03)';
+    context.lineWidth = 1;
+    for (let x = -height; x < width; x += 28) {
+      context.beginPath();
+      context.moveTo(x, 0);
+      context.lineTo(x + height * 0.35, height * 0.35);
+      context.stroke();
+    }
+
+    // 빠르게 달리면 화면 양옆에 속도 선
+    if (intensity > 0.75) {
+      context.strokeStyle = `rgba(255,255,255,${(intensity - 0.75) * 0.6})`;
+      for (let i = 0; i < 10; i++) {
+        const y = ((i * 0.137 + 0.05) % 1) * height;
+        const phase = (this.time * (1.6 + (i % 3) * 0.5) + i * 0.31) % 1;
+        const length = width * 0.08 * (0.5 + (i % 4) * 0.25);
+        for (const side of [-1, 1]) {
+          const startX = side < 0 ? width * 0.18 - phase * width * 0.2 : width * 0.82 + phase * width * 0.2;
+          context.beginPath();
+          context.moveTo(startX, y);
+          context.lineTo(startX + side * length, y);
+          context.stroke();
+        }
+      }
+    }
+  }
+
+  draw(game, overlay = null, deltaSeconds = 0) {
+    const topCells = game ? game.variant.topStripCells() : 0;
+    if (topCells !== this.topCells) {
+      this.topCells = topCells;
+      this.resize();
+    }
     this.drawBackground();
     if (!game) return;
+    if (!overlay) this.watchGame(game, deltaSeconds);
     const context = this.context;
-    const painter = this.painter;
     const cell = this.cell;
     const shakeX = this.shake > 0 ? Math.sin(this.shake * 90) * cell * 0.12 : 0;
+    const shakeY = this.shake > 0 ? Math.cos(this.shake * 70) * cell * 0.06 : 0;
     context.save();
-    context.translate(shakeX, 0);
+    context.translate(shakeX, shakeY);
     this.drawBoard(game);
     context.restore();
     this.drawLeftPanel(game);
     this.drawRightPanel(game);
+    if (this.topCells) game.variant.drawTopStrip(this.painter, this.strip, this.board);
+    this.drawParticles();
+    this.drawCallouts();
     if (overlay) this.drawOverlay(overlay);
   }
 
@@ -102,22 +251,41 @@ export class Renderer {
     const { context, painter, cell, board } = this;
     const engine = game.engine;
     const warmth = game.variant.frameWarmth();
-    // 테두리: 평소 파랑, 위험할수록 빨강
-    const edgeColor = `rgba(${Math.round(108 + 147 * warmth)}, ${Math.round(184 - 77 * warmth)}, ${Math.round(255 - 148 * warmth)}, ${0.5 + 0.5 * warmth})`;
-    painter.roundRect(board.x - cell * 0.18, board.y - cell * 0.18, board.width + cell * 0.36, board.height + cell * 0.36, cell * 0.35, THEME.boardBackground, edgeColor, 2 + warmth * 4);
+    const danger = warmth > 0.3;
+    const frameColor = danger ? THEME.danger : THEME.accent;
+    const pulse = danger ? 0.55 + 0.45 * Math.sin(this.time * 10) : 1;
+    // 보드 바탕과 격자
+    const pad = cell * 0.25;
+    painter.chamfer(board.x - pad, board.y - pad, board.width + pad * 2, board.height + pad * 2, cell * 0.6, 'rgba(8,12,17,0.92)', THEME.panelEdge, 1);
+    context.fillStyle = THEME.boardBackground;
+    context.fillRect(board.x, board.y, board.width, board.height);
     context.strokeStyle = THEME.grid;
     context.lineWidth = 1;
     for (let column = 1; column < BOARD_WIDTH; column++) {
       context.beginPath();
-      context.moveTo(board.x + column * cell, board.y);
-      context.lineTo(board.x + column * cell, board.y + board.height);
+      context.moveTo(board.x + column * cell + 0.5, board.y);
+      context.lineTo(board.x + column * cell + 0.5, board.y + board.height);
       context.stroke();
     }
     for (let row = 1; row < VISIBLE_ROWS; row++) {
       context.beginPath();
-      context.moveTo(board.x, board.y + row * cell);
-      context.lineTo(board.x + board.width, board.y + row * cell);
+      context.moveTo(board.x, board.y + row * cell + 0.5);
+      context.lineTo(board.x + board.width, board.y + row * cell + 0.5);
       context.stroke();
+    }
+    // 위험하면 보드 가장자리가 붉게 물든다
+    if (warmth > 0) {
+      const vignette = context.createLinearGradient(0, board.y, 0, board.y + board.height);
+      vignette.addColorStop(0, withAlpha(THEME.danger, 0.22 * warmth * pulse));
+      vignette.addColorStop(0.35, withAlpha(THEME.danger, 0));
+      vignette.addColorStop(1, withAlpha(THEME.danger, 0.12 * warmth * pulse));
+      context.fillStyle = vignette;
+      context.fillRect(board.x, board.y, board.width, board.height);
+    }
+    const junkFlash = this.effects.find((effect) => effect.kind === 'junk');
+    if (junkFlash) {
+      context.fillStyle = withAlpha(THEME.danger, junkFlash.timer * 0.8);
+      context.fillRect(board.x, board.y + board.height - cell * 2, board.width, cell * 2);
     }
     const cellX = (column) => board.x + column * cell;
     const cellY = (row) => board.y + (row - HIDDEN_ROWS) * cell;
@@ -125,74 +293,200 @@ export class Renderer {
       if (row < HIDDEN_ROWS) return;
       rowCells.forEach((type, column) => type && painter.block(cellX(column), cellY(row), cell, PIECE_COLORS[type]));
     });
+    // 세게 떨어뜨린 자국
+    for (const effect of this.effects) {
+      if (effect.kind !== 'trail') continue;
+      const tops = {};
+      for (const [x, y] of effect.cells) tops[x] = Math.min(tops[x] ?? Infinity, y);
+      for (const [x, y] of Object.entries(tops)) {
+        const bottom = cellY(y);
+        const top = Math.max(board.y, bottom - effect.distance * cell);
+        const trail = context.createLinearGradient(0, top, 0, bottom);
+        trail.addColorStop(0, withAlpha(effect.color, 0));
+        trail.addColorStop(1, withAlpha(effect.color, (effect.timer / 0.22) * 0.45));
+        context.fillStyle = trail;
+        context.fillRect(cellX(Number(x)) + cell * 0.1, top, cell * 0.8, bottom - top);
+      }
+    }
     if (engine.piece) {
+      const piece = engine.piece;
       const ghostY = engine.ghostY();
-      const cells = pieceCells(engine.piece.type, engine.piece.rotation);
-      const color = PIECE_COLORS[engine.piece.type];
+      const cells = pieceCells(piece.type, piece.rotation);
+      const color = PIECE_COLORS[piece.type];
       for (const [x, y] of cells) {
         const row = ghostY + y;
         if (row < HIDDEN_ROWS) continue;
-        painter.roundRect(cellX(engine.piece.x + x) + 3, cellY(row) + 3, cell - 6, cell - 6, cell * 0.2, null, color, 2);
+        context.fillStyle = withAlpha(color, 0.1);
+        context.fillRect(cellX(piece.x + x) + 2, cellY(row) + 2, cell - 4, cell - 4);
+        context.strokeStyle = withAlpha(color, 0.7);
+        context.lineWidth = 1.5;
+        context.strokeRect(cellX(piece.x + x) + 2.5, cellY(row) + 2.5, cell - 5, cell - 5);
       }
+      context.shadowColor = withAlpha(color, 0.6);
+      context.shadowBlur = cell * 0.4;
       for (const [x, y] of cells) {
-        const row = engine.piece.y + y;
-        if (row >= HIDDEN_ROWS) painter.block(cellX(engine.piece.x + x), cellY(row), cell, color);
+        const row = piece.y + y;
+        if (row >= HIDDEN_ROWS) painter.block(cellX(piece.x + x), cellY(row), cell, color);
       }
+      context.shadowBlur = 0;
     }
-    // 줄 지우기 번쩍임
+    // 줄 지우기: 흰 빛이 가운데에서 양옆으로 사라진다
     for (const effect of this.effects) {
       if (effect.kind !== 'flash') continue;
-      context.fillStyle = `rgba(255,255,255,${effect.timer / 0.3 * 0.6})`;
-      for (const row of effect.rows) if (row >= HIDDEN_ROWS) context.fillRect(board.x, cellY(row), board.width, cell);
+      const progress = 1 - effect.timer / 0.35;
+      const halfWidth = (board.width / 2) * (1 - easeOut(progress));
+      context.fillStyle = `rgba(255,255,255,${0.9 - progress * 0.5})`;
+      for (const row of effect.rows) {
+        if (row >= HIDDEN_ROWS) context.fillRect(board.x + board.width / 2 - halfWidth, cellY(row), halfWidth * 2, cell);
+      }
     }
     game.variant.drawBoardOverlay(painter, board);
-    for (const effect of this.effects) {
-      if (effect.kind !== 'float') continue;
-      const rise = (1.1 - effect.timer) * cell * 1.5;
-      context.globalAlpha = Math.min(1, effect.timer * 2);
-      const words = ['', '싱글', '더블', '트리플', '쿼드'][effect.count] || '';
-      painter.text(words, board.x + board.width / 2, board.y + board.height * 0.45 - rise, { size: 0.9, weight: 900, align: 'center', color: THEME.warn });
-      painter.text(effect.text, board.x + board.width / 2, board.y + board.height * 0.45 + cell - rise, { size: 0.75, weight: 800, align: 'center' });
-      context.globalAlpha = 1;
+    // 모서리 꺾쇠
+    context.strokeStyle = frameColor;
+    context.globalAlpha = pulse;
+    context.lineWidth = 3;
+    const arm = cell * 1.1;
+    const edge = pad + 1;
+    for (const [cornerX, cornerY, dx, dy] of [[board.x - edge, board.y - edge, 1, 1], [board.x + board.width + edge, board.y - edge, -1, 1],
+      [board.x - edge, board.y + board.height + edge, 1, -1], [board.x + board.width + edge, board.y + board.height + edge, -1, -1]]) {
+      context.beginPath();
+      context.moveTo(cornerX, cornerY + dy * arm);
+      context.lineTo(cornerX, cornerY);
+      context.lineTo(cornerX + dx * arm, cornerY);
+      context.stroke();
     }
+    context.globalAlpha = 1;
+  }
+
+  drawParticles() {
+    const context = this.context;
+    for (const particle of this.particles) {
+      context.globalAlpha = 1 - particle.age / particle.life;
+      context.fillStyle = particle.color;
+      context.fillRect(particle.x, particle.y, particle.size * Math.sign(particle.vx), 2);
+    }
+    context.globalAlpha = 1;
+  }
+
+  // 줄을 지우면 보드 가운데에 기울어진 띠와 글자가 미끄러져 들어온다
+  drawCallouts() {
+    const { context, painter, board, cell } = this;
+    const effect = this.effects.filter((item) => item.kind === 'callout').pop();
+    if (!effect) return;
+    const age = 1.2 - effect.timer;
+    const enter = easeOut(Math.min(1, age / 0.18));
+    const fade = Math.min(1, effect.timer / 0.25);
+    const centerX = board.x + board.width / 2;
+    const centerY = board.y + board.height * 0.4;
+    context.save();
+    context.globalAlpha = fade;
+    const bandWidth = board.width * 0.95 * enter;
+    painter.slant(centerX - bandWidth / 2, centerY - cell * 1.15, bandWidth, cell * 1.6, withAlpha(effect.color === THEME.text ? '#ffffff' : effect.color, 0.16));
+    context.fillStyle = effect.color;
+    context.fillRect(centerX - bandWidth / 2, centerY + cell * 0.45, bandWidth, 2);
+    const slide = (1 - enter) * cell * 3;
+    painter.text(effect.word, centerX - slide, centerY + cell * 0.2, { size: 1.5, display: true, align: 'center', color: effect.color, spacing: 0.06, glow: effect.color });
+    const points = `+${effect.points.toLocaleString('ko-KR')}${effect.multiplier > 1 ? `  ×${effect.multiplier}` : ''}`;
+    painter.text(points, centerX + slide, centerY + cell * 1.35, { size: 0.75, hud: true, weight: 700, align: 'center', color: THEME.text });
+    if (effect.combo >= 2) {
+      painter.text(`COMBO ×${effect.combo}`, centerX, centerY + cell * 2.3, { size: 0.6, hud: true, weight: 700, align: 'center', color: THEME.accent, spacing: 0.1 });
+    }
+    context.restore();
   }
 
   drawLeftPanel(game) {
-    const { painter, cell } = this;
+    const { painter, cell, context } = this;
     const left = this.leftX;
     const width = this.sideWidth;
+    const right = left + width - cell * 0.5;
     const holdRect = { x: left, y: this.board.y, width, height: cell * 4 };
-    const holdTop = painter.panel(holdRect, '홀드');
+    const holdTop = painter.panel(holdRect, 'HOLD');
     if (game.engine.holdType) {
-      painter.piece(game.engine.holdType, left + width / 2, holdTop + cell * 1.2, cell * 0.8, game.engine.holdUsed ? 0.35 : 1);
+      painter.piece(game.engine.holdType, left + width / 2, holdTop + cell * 1.05, cell * 0.85, game.engine.holdUsed ? 0.3 : 1);
     }
-    const statsRect = { x: left, y: holdRect.y + holdRect.height + cell * 0.5, width, height: cell * 7.4 };
-    let cursorY = painter.panel(statsRect, null) + cell * 0.6;
-    const row = (label, value, big = false) => {
-      painter.text(label, left + cell * 0.5, cursorY, { size: 0.5, color: THEME.quiet });
-      painter.text(value, left + width - cell * 0.5, cursorY + (big ? cell * 1.15 : 0), { size: big ? 1.15 : 0.7, weight: 800, align: 'right' });
-      cursorY += big ? cell * 2 : cell * 1.15;
+    const statsRect = { x: left, y: holdRect.y + holdRect.height + cell * 0.4, width, height: cell * 6.9 };
+    let cursorY = painter.panel(statsRect, 'SCORE');
+    painter.text(game.engine.score.toLocaleString('ko-KR'), right, cursorY + cell * 1.2,
+      { size: 1.45, display: true, align: 'right', color: THEME.text });
+    cursorY += cell * 1.75;
+    context.fillStyle = 'rgba(255,255,255,0.07)';
+    context.fillRect(left + cell * 0.5, cursorY, width - cell, 1);
+    cursorY += cell * 0.85;
+    const row = (label, value, color = THEME.text) => {
+      painter.label(label, left + cell * 0.5, cursorY);
+      painter.text(value, right, cursorY + cell * 0.05, { size: 0.75, hud: true, weight: 700, align: 'right', color });
+      cursorY += cell * 0.95;
     };
-    row('점수', game.engine.score.toLocaleString('ko-KR'), true);
-    row('줄', String(game.engine.lines));
-    row('레벨', String(game.level));
+    row('LINES', String(game.engine.lines));
+    row('LEVEL', String(game.level), THEME.accent);
     const remaining = Math.max(0, game.settings.maxSeconds - game.elapsed);
-    row('시간', `${Math.floor(game.elapsed / 60)}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`);
-    painter.text(`최대 ${Math.ceil(remaining / 60)}분 남음`, left + width - cell * 0.5, cursorY - cell * 0.35, { size: 0.42, color: THEME.quiet, align: 'right' });
-    const labelRect = { x: left, y: statsRect.y + statsRect.height + cell * 0.5, width, height: cell * 1.6 };
-    if (this.playerLabel) {
-      painter.panel(labelRect, null);
-      painter.text(this.playerLabel, left + width / 2, labelRect.y + cell * 1.02, { size: 0.6, weight: 700, align: 'center' });
-    }
-    // 변형 규칙의 안내 (보드 위를 가리지 않도록 왼쪽 아래에 크게)
+    row('TIME', `${Math.floor(game.elapsed / 60)}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`);
+    painter.label(`${Math.ceil(remaining / 60)} MIN LEFT`, right, cursorY - cell * 0.3, { align: 'right', size: 0.36 });
+
+    // 아래에서부터: 플레이어 카드, 변형 안내, 알림 피드
+    const bottom = this.board.y + this.board.height;
+    const cardHeight = cell * 2.9;
+    const cardRect = { x: left, y: bottom - cardHeight, width, height: cardHeight };
+    this.drawPlayerCard(game, cardRect);
+    let feedBottom = cardRect.y - cell * 0.4;
     const status = game.variant.statusText();
     if (status) {
-      const calloutY = labelRect.y + labelRect.height + cell * 0.5;
-      const calloutRect = { x: left, y: calloutY, width, height: this.board.y + this.board.height - calloutY };
-      painter.roundRect(calloutRect.x, calloutRect.y, calloutRect.width, calloutRect.height, cell * 0.4, 'rgba(255,216,77,0.12)', THEME.warn, 2);
-      const parts = this.wrapText(status, 0, 0, width - cell, 0.72);
-      const startY = calloutRect.y + calloutRect.height / 2 - ((parts.length - 1) * cell * 0.95) / 2 + cell * 0.25;
-      parts.forEach((part, index) => painter.text(part, left + width / 2, startY + index * cell * 0.95, { size: 0.72, weight: 800, align: 'center', color: THEME.warn }));
+      const lines = this.wrapText(status, 0, 0, width - cell * 1.5, 0.52);
+      const alertHeight = lines.length * cell * 0.7 + cell * 0.6;
+      const alertY = feedBottom - alertHeight;
+      const blink = 0.6 + 0.4 * Math.sin(this.time * 8);
+      painter.chamfer(left, alertY, width, alertHeight, cell * 0.35, withAlpha(THEME.warn, 0.12), withAlpha(THEME.warn, 0.4 + 0.4 * blink), 1.5);
+      context.fillStyle = THEME.warn;
+      context.fillRect(left, alertY, cell * 0.18, alertHeight);
+      lines.forEach((line, index) => painter.text(line, left + cell * 0.5, alertY + cell * 0.82 + index * cell * 0.7,
+        { size: 0.52, weight: 700, color: THEME.warn }));
+      feedBottom = alertY - cell * 0.4;
+    }
+    this.drawFeed({ x: left, y: statsRect.y + statsRect.height + cell * 0.4, width, bottom: feedBottom });
+  }
+
+  // 알림 피드: 새 알림이 위로, 오래된 것은 흐려진다
+  drawFeed(area) {
+    const { painter, cell, context } = this;
+    const rowHeight = cell * 0.85;
+    const space = Math.floor((area.bottom - area.y) / (rowHeight + cell * 0.15));
+    context.save();
+    context.beginPath();
+    context.rect(area.x, area.y - 2, area.width, area.bottom - area.y + 4);
+    context.clip();
+    this.feed.slice(0, space).forEach((entry, index) => {
+      const y = area.y + index * (rowHeight + cell * 0.15);
+      const slideIn = easeOut(Math.min(1, entry.age / 0.2));
+      const fade = Math.min(1, (FEED_SECONDS - entry.age) / 0.8) * (1 - index * 0.12);
+      context.globalAlpha = Math.max(0, fade) * slideIn;
+      const x = area.x - (1 - slideIn) * cell * 2;
+      painter.slant(x + cell * 0.15, y, area.width - cell * 0.3, rowHeight, 'rgba(10,15,21,0.85)', 0.25);
+      context.fillStyle = entry.color;
+      context.fillRect(x + cell * 0.05, y, 3, rowHeight);
+      painter.text('›', x + cell * 0.4, y + rowHeight * 0.72, { size: 0.6, hud: true, weight: 700, color: entry.color });
+      painter.text(entry.text, x + cell * 0.8, y + rowHeight * 0.68, { size: 0.45, hud: true, weight: 700, color: entry.color });
+    });
+    context.restore();
+    context.globalAlpha = 1;
+  }
+
+  drawPlayerCard(game, rect) {
+    const { painter, cell } = this;
+    const left = rect.x + cell * 0.5;
+    const innerWidth = rect.width - cell;
+    painter.panel(rect, null, { accent: THEME.good });
+    painter.label('PLAYER', left, rect.y + cell * 0.8);
+    painter.text(this.playerLabel || '-', left, rect.y + cell * 1.5, { size: 0.6, weight: 700 });
+    const score = game.engine.score;
+    if (this.personalBest > 0) {
+      const beaten = score > this.personalBest;
+      painter.label(beaten ? 'NEW PB' : `PB ${this.personalBest.toLocaleString('ko-KR')}`, left, rect.y + cell * 2.2,
+        { color: beaten ? THEME.good : THEME.quiet });
+      painter.label(beaten ? `+${(score - this.personalBest).toLocaleString('ko-KR')}` : `${Math.round((score / this.personalBest) * 100)}%`,
+        left + innerWidth, rect.y + cell * 2.2, { align: 'right', color: beaten ? THEME.good : THEME.text });
+      painter.bar({ x: left, y: rect.y + cell * 2.4, width: innerWidth, height: cell * 0.14 }, score / this.personalBest, beaten ? THEME.good : THEME.accent);
+    } else {
+      painter.label('FIRST RUN  ·  첫 기록 도전', left, rect.y + cell * 2.3);
     }
   }
 
@@ -203,10 +497,10 @@ export class Renderer {
     let panelTop = this.board.y;
     if (!game.variant.showsOwnQueue) {
       const nextRect = { x: left, y: panelTop, width, height: cell * 8.2 };
-      const nextTop = painter.panel(nextRect, '다음');
-      painter.piece(game.engine.queue[0], left + width / 2, nextTop + cell * 1.2, cell * 0.8);
-      for (let i = 1; i < 4; i++) painter.piece(game.engine.queue[i], left + width / 2, nextTop + cell * 1.4 + i * cell * 1.55, cell * 0.55, 0.8);
-      panelTop += nextRect.height + cell * 0.5;
+      const nextTop = painter.panel(nextRect, 'NEXT');
+      painter.piece(game.engine.queue[0], left + width / 2, nextTop + cell * 1.1, cell * 0.85);
+      for (let i = 1; i < 4; i++) painter.piece(game.engine.queue[i], left + width / 2, nextTop + cell * 1.4 + i * cell * 1.55, cell * 0.55, 0.7);
+      panelTop += nextRect.height + cell * 0.4;
     }
     const panelRect = { x: left, y: panelTop, width, height: this.board.y + this.board.height - panelTop };
     game.variant.drawPanel(painter, panelRect);
@@ -215,22 +509,35 @@ export class Renderer {
   // overlay: { title, lines: [], big } — 카운트다운·일시정지
   drawOverlay(overlay) {
     const { context, painter, board, cell } = this;
-    context.fillStyle = 'rgba(10,14,30,0.72)';
+    context.fillStyle = 'rgba(6,9,13,0.82)';
     context.fillRect(board.x, board.y, board.width, board.height);
     const centerX = board.x + board.width / 2;
-    let cursorY = board.y + board.height * 0.32;
+    let cursorY = board.y + board.height * 0.3;
     if (overlay.big) {
-      painter.text(overlay.big, centerX, cursorY + cell * 1.5, { size: 3.6, weight: 900, align: 'center', color: THEME.warn });
-      cursorY += cell * 3;
+      if (overlay.big !== this.lastBig) {
+        this.lastBig = overlay.big;
+        this.bigTime = this.time;
+      }
+      const age = this.time - this.bigTime;
+      const enter = easeOut(Math.min(1, age / 0.25));
+      context.save();
+      context.globalAlpha = enter;
+      context.fillStyle = THEME.accent;
+      const lineWidth = board.width * 0.7 * enter;
+      context.fillRect(centerX - lineWidth / 2, cursorY - cell * 1.6, lineWidth, 2);
+      context.fillRect(centerX - lineWidth / 2, cursorY + cell * 2.3, lineWidth, 2);
+      painter.text(overlay.big, centerX, cursorY + cell * 1.7, { size: 4 - enter * 0.6 + 0.6, display: true, align: 'center', color: THEME.text, glow: THEME.accent });
+      context.restore();
+      cursorY += cell * 4;
     }
     if (overlay.title) {
-      painter.text(overlay.title, centerX, cursorY, { size: 0.85, weight: 800, align: 'center' });
+      painter.text(overlay.title, centerX, cursorY, { size: 0.8, display: true, align: 'center', color: THEME.accent, spacing: 0.03 });
       cursorY += cell * 1.2;
     }
     for (const line of overlay.lines || []) {
-      this.wrapText(line, centerX, cursorY, board.width - cell, 0.52).forEach((part) => {
-        painter.text(part, centerX, cursorY, { size: 0.52, align: 'center', color: THEME.quiet });
-        cursorY += cell * 0.8;
+      this.wrapText(line, centerX, cursorY, board.width - cell * 1.2, 0.5).forEach((part) => {
+        painter.text(part, centerX, cursorY, { size: 0.5, weight: 500, align: 'center', color: THEME.quiet });
+        cursorY += cell * 0.78;
       });
       cursorY += cell * 0.2;
     }
@@ -238,7 +545,7 @@ export class Renderer {
 
   wrapText(words, x, y, maxWidth, size) {
     const context = this.context;
-    context.font = `500 ${Math.round(size * this.cell)}px "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif`;
+    context.font = `700 ${Math.round(size * this.cell)}px "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif`;
     const parts = [];
     let line = '';
     for (const word of words.split(' ')) {
