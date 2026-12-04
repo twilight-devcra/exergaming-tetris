@@ -1,4 +1,4 @@
-// 화면 흐름: 대기 → 누가 탈까요 → 카운트다운 → 게임 (↔ 일시정지) → 결과 → 다시 하기 / 다음 사람
+// 화면 흐름: 대기 → 누가 탈까요 → (레이스: 출발 그리드) → 카운트다운 → 게임 (↔ 일시정지) → (레이스: 최종 순위) → 결과 → 다시 하기 / 다음 사람
 import { Game } from './game.js';
 import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
@@ -18,11 +18,13 @@ const App = {
   renderer: new Renderer($('#game')),
   controls: new Controls(),
   pedalInput: new PedalInput(),
-  state: 'title',        // title | login | countdown | playing | paused | result | settings
+  state: 'title',        // title | login | intro | countdown | playing | paused | finish | result | settings
   game: null,
   player: null,          // { grade, classNo, studentNo }
   draft: { grade: null, classNo: null, studentNo: null },
   countdown: 0,
+  sceneTime: 0,          // intro / finish 장면이 시작된 뒤 초
+  tapped: false,         // 화면을 눌렀는가 (장면 건너뛰기)
   idleSeconds: 0,
   pauseReason: '',
   lastRevolutions: 0,
@@ -37,6 +39,7 @@ const App = {
     this.bindSettings();
     this.bindSimulator();
     this.controls.onRawKey = (event) => this.onRawKey(event);
+    $('#game').addEventListener('pointerdown', () => { this.tapped = true; });
     this.pedalInput.onStatus = (state, detail) => this.showPedalStatus(state, detail);
     if (!this.pedalInput.supported) {
       $('#btn-pedal').disabled = true;
@@ -154,7 +157,8 @@ const App = {
     this.countdown = COUNTDOWN_SECONDS;
     this.idleSeconds = 0;
     this.lastRevolutions = this.pedalInput.pedal.revolutions;
-    this.show('countdown');
+    this.sceneTime = 0;
+    this.show(this.game.variant.drawIntro ? 'intro' : 'countdown');
   },
 
   setPaused(paused, reason = 'manual') {
@@ -193,7 +197,9 @@ const App = {
     saveGame(record);
     this.lastRecordId = record.id;
     this.renderResult(record, previousBest);
-    this.show('result');
+    // 레이스를 끝까지 달렸으면 결과 화면 전에 최종 순위 장면
+    this.sceneTime = 0;
+    this.show(this.game.variant.drawFinish && record.endReason !== 'quit' ? 'finish' : 'result');
   },
 
   // ---------- 결과 ----------
@@ -222,7 +228,7 @@ const App = {
     const seconds = Math.round(record.durationSec % 60);
     $('#result-detail').innerHTML = [
       ['줄', record.lines], ['시간', `${minutes}:${String(seconds).padStart(2, '0')}`],
-      ['평균 RPM', record.averageRpm], ['목표 속도 유지', `${Math.round(record.shareAtTarget * 100)}%`],
+      ['평균 페달 속도', record.averageRpm], ['목표 속도 유지', `${Math.round(record.shareAtTarget * 100)}%`],
     ].map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('');
     const standings = classStandings(record.variantId, record.grade);
     $('#standings-title').textContent = `이번 주 ${gradeLabel(record.grade)} 반 순위`;
@@ -372,9 +378,17 @@ const App = {
     const revolutionsDelta = revolutions - this.lastRevolutions;
     this.lastRevolutions = revolutions;
     const actions = this.controls.poll(deltaSeconds);
+    const skip = actions.confirm || this.tapped;
+    this.tapped = false;
     this.updateSimulatorPanel(rpm);
 
-    if (this.state === 'countdown') {
+    if (this.state === 'intro') {
+      this.sceneTime += deltaSeconds;
+      if (this.sceneTime >= this.game.variant.introSeconds() || (skip && this.sceneTime > 0.3)) this.show('countdown');
+    } else if (this.state === 'finish') {
+      this.sceneTime += deltaSeconds;
+      if (this.sceneTime >= this.game.variant.finishSeconds() || (skip && this.sceneTime > 1)) this.show('result');
+    } else if (this.state === 'countdown') {
       this.countdown -= deltaSeconds;
       if (this.countdown <= 0) this.show('playing');
     } else if (this.state === 'playing') {
@@ -398,9 +412,13 @@ const App = {
     }
 
     this.renderer.advance(deltaSeconds, rpm);
-    const inGame = ['countdown', 'playing', 'paused'].includes(this.state);
+    const inGame = ['intro', 'countdown', 'playing', 'paused', 'finish'].includes(this.state);
     let overlay = null;
-    if (this.state === 'countdown') {
+    if (this.state === 'intro') {
+      overlay = { scene: (painter, screen) => this.game.variant.drawIntro(painter, screen, this.sceneTime) };
+    } else if (this.state === 'finish') {
+      overlay = { scene: (painter, screen) => this.game.variant.drawFinish(painter, screen, this.sceneTime) };
+    } else if (this.state === 'countdown') {
       overlay = { big: String(Math.ceil(this.countdown)), title: this.game.variant.constructor.title,
         lines: [...this.game.variant.constructor.howTo, '페달을 밟으며 준비하세요!'] };
     }

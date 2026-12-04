@@ -67,7 +67,7 @@ export class PieceSupply extends Variant {
       }
     }
     cursorY += PieceSupply.STOCK_CAP * (slotHeight + unit * 0.25) + unit * 0.3;
-    painter.text(`${Math.round(this.game.rpm)} RPM`, left, cursorY + unit * 0.3, { size: 0.5, weight: 700, color: THEME.accent });
+    painter.text(`페달 ${Math.round(this.game.rpm)}`, left, cursorY + unit * 0.3, { size: 0.5, weight: 700, color: THEME.accent });
     painter.text(`방해 줄 ${Math.ceil(this.junkTimer)}초`, left + innerWidth, cursorY + unit * 0.3,
       { size: 0.5, weight: 700, color: this.junkTimer < 3 ? THEME.danger : THEME.quiet, align: 'right' });
     painter.bar({ x: left, y: cursorY + unit * 0.65, width: innerWidth, height: unit * 0.3 },

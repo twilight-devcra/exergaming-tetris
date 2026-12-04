@@ -64,7 +64,7 @@ export class PowerMeter extends Variant {
     painter.bar({ x: left, y: cursorY + unit * 0.2, width: innerWidth, height: unit * 0.7 },
       this.energy / PowerMeter.MAX_ENERGY, THEME.accent, { ticks: HELPERS.map((helper) => helper.cost / PowerMeter.MAX_ENERGY) });
     painter.text(`${Math.floor(this.energy)}`, left, cursorY + unit * 1.75, { size: 0.55, weight: 700, color: THEME.accent });
-    painter.text(`${Math.round(this.game.rpm)} RPM`, left + innerWidth, cursorY + unit * 1.75,
+    painter.text(`페달 ${Math.round(this.game.rpm)}`, left + innerWidth, cursorY + unit * 1.75,
       { size: 0.45, color: THEME.quiet, align: 'right' });
     cursorY += unit * 2.3;
     const cardHeight = unit * 1.25;

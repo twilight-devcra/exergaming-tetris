@@ -114,7 +114,7 @@ export class ConveyorSupply extends PieceSupply {
       context.stroke();
     }
     context.globalAlpha = 1;
-    painter.label(ready ? 'DROP READY' : 'DROP', dropX - unit * 0.6, markY - unit * 0.05, { align: 'right', size: 0.34, color: ready ? THEME.good : THEME.quiet });
+    painter.label(ready ? '투입 준비!' : '투입구', dropX - unit * 0.6, markY - unit * 0.05, { align: 'right', size: 0.34, color: ready ? THEME.good : THEME.quiet });
     }
 
     // 고리에 걸린 블록
@@ -142,7 +142,7 @@ export class ConveyorSupply extends PieceSupply {
     const stateColor = full ? THEME.quiet : THEME.warn;
     painter.chamfer(boxLeft, boxTop, boxWidth, boxHeight, unit * 0.3, 'rgba(16,24,34,0.95)', withAlpha(stateColor, 0.7), 1.5);
     if (this.pressFlash > 0) painter.chamfer(boxLeft, boxTop, boxWidth, boxHeight, unit * 0.3, withAlpha(THEME.good, this.pressFlash * 2));
-    painter.label('FAB', boxLeft + unit * 0.3, boxTop + unit * 0.5, { color: stateColor, size: 0.36 });
+    painter.label('공장', boxLeft + unit * 0.3, boxTop + unit * 0.5, { color: stateColor, size: 0.36 });
     // 진행 칸 4개
     const segmentWidth = (boxWidth - unit * 0.6 - 3 * 3) / 4;
     for (let segment = 0; segment < 4; segment++) {
@@ -155,7 +155,7 @@ export class ConveyorSupply extends PieceSupply {
         context.fillRect(x, boxTop + unit * 0.68, segmentWidth * amount, unit * 0.2);
       }
     }
-    painter.label(full ? 'FULL' : `${Math.floor(this.progress * 4)}/4`, boxLeft + boxWidth - unit * 0.3, boxTop + unit * 0.5,
+    painter.label(full ? '가득' : `${Math.floor(this.progress * 4)}/4`, boxLeft + boxWidth - unit * 0.3, boxTop + unit * 0.5,
       { align: 'right', color: full ? THEME.quiet : THEME.text, size: 0.36 });
 
     // 투입구에서 떨어지는 블록 (보드 위로 사라진다)
@@ -225,21 +225,21 @@ export class ConveyorSupply extends PieceSupply {
     const unit = painter.unit;
     const left = rect.x + unit * 0.5;
     const innerWidth = rect.width - unit;
-    let cursorY = painter.panel(rect, 'SUPPLY');
-    painter.label('READY', left, cursorY + unit * 0.5);
+    let cursorY = painter.panel(rect, '블록 공급');
+    painter.label('준비된 블록', left, cursorY + unit * 0.5);
     painter.text(`${this.stock}`, left + innerWidth - unit * 1.1, cursorY + unit * 0.75,
       { size: 1.3, display: true, align: 'right', color: this.stock ? THEME.good : THEME.danger });
     painter.label(`/ ${PieceSupply.STOCK_CAP}`, left + innerWidth, cursorY + unit * 0.75, { align: 'right', size: 0.5 });
     cursorY += unit * 1.5;
-    painter.label('NEXT BLOCK', left, cursorY);
+    painter.label('다음 블록', left, cursorY);
     const full = this.stock >= PieceSupply.STOCK_CAP;
     painter.bar({ x: left, y: cursorY + unit * 0.3, width: innerWidth, height: unit * 0.22 }, full ? 1 : this.progress, full ? THEME.quiet : THEME.warn);
     cursorY += unit * 1.5;
     painter.gauge({ x: left, y: cursorY, width: innerWidth, height: unit * 0.4 }, this.game.rpm, this.game.targetRpm);
     cursorY += unit * 2.2;
     const urgent = this.junkTimer < 3;
-    painter.label('JUNK ROW IN', left, cursorY, { color: urgent ? THEME.danger : THEME.quiet });
-    painter.text(`${Math.ceil(this.junkTimer)}s`, left + innerWidth, cursorY + unit * 0.05,
+    painter.label('방해 줄까지', left, cursorY, { color: urgent ? THEME.danger : THEME.quiet });
+    painter.text(`${Math.ceil(this.junkTimer)}초`, left + innerWidth, cursorY + unit * 0.05,
       { size: 0.7, hud: true, weight: 700, align: 'right', color: urgent ? THEME.danger : THEME.text });
     painter.bar({ x: left, y: cursorY + unit * 0.35, width: innerWidth, height: unit * 0.18 },
       this.junkTimer / this.junkInterval, urgent ? THEME.danger : THEME.quiet);

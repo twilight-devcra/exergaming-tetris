@@ -211,8 +211,8 @@ export class Painter {
       this.text(`${Math.round(rpm)}`, rect.x, rect.y + rect.height + this.unit * 0.95, { size: 0.85, hud: true, weight: 700, color });
       context.font = `700 ${Math.round(0.85 * this.unit)}px ${HUD_FONT}`;
       const numberWidth = context.measureText(`${Math.round(rpm)}`).width;
-      this.label('RPM', rect.x + numberWidth + this.unit * 0.15, rect.y + rect.height + this.unit * 0.95, { color });
-      this.label(`TARGET ${Math.round(targetRpm)}`, rect.x + rect.width, rect.y + rect.height + this.unit * 0.95, { align: 'right' });
+      this.label('페달 속도', rect.x + numberWidth + this.unit * 0.15, rect.y + rect.height + this.unit * 0.95, { color });
+      this.label(`목표 ${Math.round(targetRpm)}`, rect.x + rect.width, rect.y + rect.height + this.unit * 0.95, { align: 'right' });
     }
   }
 

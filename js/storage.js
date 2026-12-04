@@ -13,7 +13,7 @@ export const bandOf = (grade) => GRADE_BANDS.find((band) => band.grades.includes
 export const gradeLabel = (grade) => (grade <= 6 ? `초${grade}` : `중${grade - 6}`);
 
 export const DEFAULT_SETTINGS = {
-  variantId: 'v1',
+  variantId: 'v3r',
   bands: {
     g12: { targetRpm: 50, startLevel: 1 },
     g34: { targetRpm: 55, startLevel: 1 },
@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS = {
   },
   levelSeconds: 18,           // 이만큼마다 레벨이 하나 오른다 (V1, V2, V4)
   maxSeconds: 300,            // 한 판 최대 시간
-  revolutionsPerPiece: 2.5,   // V3: 블록 하나에 필요한 바퀴 수
+  revolutionsPerPiece: 1.5,   // V3: 블록 하나에 필요한 바퀴 수
   revolutionsPerRidePiece: 1.5, // V5: 달리기 구간에서 블록 하나에 필요한 바퀴 수
   autoPauseSeconds: 8,        // 센서 연결 중 이만큼 안 밟으면 일시정지 (0 = 끔)
   showSimulator: true,        // PC 테스트용 페달 시뮬레이터 표시
@@ -112,7 +112,7 @@ export function classStandings(variantId, grade) {
 export function gamesCsv() {
   const columns = ['id', 'startedAt', 'variantId', 'grade', 'classNo', 'studentNo', 'score', 'lines', 'level', 'durationSec',
     'endReason', 'averageRpm', 'targetRpm', 'shareAtTarget', 'pedalSource', 'rating', 'playedAgain',
-    'puzzleScore', 'courseId', 'place', 'fieldSize', 'crashes']; // 마지막 다섯 칸은 V3r 레이스만
+    'puzzleScore', 'courseId', 'place', 'fieldSize', 'crashes', 'expectedDistance']; // 마지막 여섯 칸은 V3r 레이스만
   const games = loadGames();
   // 다시 했는가: 같은 학생이 10분 안에 다음 판을 시작했으면 1
   const rows = games.map((game, index) => {

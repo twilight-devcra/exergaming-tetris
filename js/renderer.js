@@ -5,7 +5,7 @@ import { Painter, PIECE_COLORS, THEME, withAlpha } from './draw.js';
 
 const SIDE_CELLS = 6.5;
 const GAP_CELLS = 0.75;
-const CLEAR_WORDS = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'QUAD'];
+const CLEAR_WORDS = ['', '한 줄', '두 줄', '세 줄', '네 줄!'];
 const CLEAR_COLORS = ['', THEME.text, THEME.accent, THEME.good, THEME.warn];
 const FEED_SECONDS = 5;
 const FEED_MAX = 5;
@@ -36,7 +36,6 @@ export class Renderer {
     this.effects = [];
     this.particles = [];
     this.feed = [];       // 알림 피드 { text, color, age }
-    this.combo = 0;
     this.beatBest = false;
     this.lastLevel = null;
     this.speedState = null; // 'boost' | 'low' | null
@@ -73,23 +72,37 @@ export class Renderer {
     const { cell, board } = this;
     const cellY = (row) => board.y + (row - HIDDEN_ROWS) * cell;
     const hardDrop = events.find((event) => event.type === 'hardDrop');
-    const cleared = events.some((event) => event.type === 'clear');
     for (const event of events) {
       if (event.type === 'clear') {
-        this.combo++;
+        // 제목: T-스핀이면 "T-스핀 두 줄", 아니면 "두 줄". 부제: 점수와 붙은 보너스 (백투백, 콤보)
+        const spinName = event.spin === 'full' ? 'T-스핀' : event.spin === 'mini' ? '미니 T-스핀' : '';
+        const color = event.spin ? PIECE_COLORS.T : CLEAR_COLORS[event.count] || THEME.text;
+        const bonuses = [event.backToBack ? '백투백 ×1.5' : '', event.combo >= 1 ? `${event.combo} 콤보` : ''].filter(Boolean);
         this.effects.push({ kind: 'flash', rows: event.rows, timer: 0.35 });
-        this.effects.push({ kind: 'callout', title: CLEAR_WORDS[event.count] || '', color: CLEAR_COLORS[event.count] || THEME.text,
-          sub: `+${event.points.toLocaleString('ko-KR')}${event.multiplier > 1 ? `  ×${event.multiplier}` : ''}${this.combo >= 2 ? `  ·  COMBO ×${this.combo}` : ''}`,
+        this.effects.push({ kind: 'callout', title: spinName ? `${spinName} ${CLEAR_WORDS[event.count].replace('!', '')}` : CLEAR_WORDS[event.count] || '',
+          color, sub: [`+${event.points.toLocaleString('ko-KR')}${event.multiplier > 1 ? `  ×${event.multiplier}` : ''}`, ...bonuses].join('  ·  '),
           timer: 1.6, duration: 1.6 });
+        // 보너스는 피드에도 남긴다 (큰 알림보다 오래 보인다)
+        if (spinName) this.pushFeed(`${spinName}!  ·  보너스 점수`, PIECE_COLORS.T);
+        if (event.backToBack) this.pushFeed('백투백!  ·  점수 ×1.5', THEME.warn);
+        if (event.combo >= 1) this.pushFeed(`${event.combo} 콤보!  ·  보너스 점수`, THEME.accent);
+        const special = event.spin || event.backToBack || event.combo >= 2;
         for (const row of event.rows) {
-          for (let i = 0; i < 8 + event.count * 3; i++) {
+          for (let i = 0; i < 8 + event.count * 3 + (special ? 8 : 0); i++) {
             const fromLeft = Math.random() < 0.5;
             this.particles.push({ x: fromLeft ? board.x : board.x + board.width, y: cellY(row) + Math.random() * cell,
               vx: (fromLeft ? -1 : 1) * random(6, 18) * cell, vy: random(-3, 3) * cell,
-              color: Math.random() < 0.5 ? '#ffffff' : CLEAR_COLORS[event.count] || THEME.accent, size: random(0.3, 0.9) * cell, life: random(0.25, 0.5), age: 0 });
+              color: Math.random() < 0.5 ? '#ffffff' : color === THEME.text ? THEME.accent : color, size: random(0.3, 0.9) * cell, life: random(0.25, 0.5), age: 0 });
           }
         }
-        this.shake = Math.max(this.shake, 0.06 + event.count * 0.03);
+        this.shake = Math.max(this.shake, 0.06 + event.count * 0.03 + (special ? 0.05 : 0));
+      } else if (event.type === 'tspin') {
+        // 줄을 못 지운 T-스핀
+        const spinName = event.spin === 'full' ? 'T-스핀' : '미니 T-스핀';
+        this.effects.push({ kind: 'callout', title: spinName, color: PIECE_COLORS.T,
+          sub: `+${event.points.toLocaleString('ko-KR')}`, timer: 1.4, duration: 1.4 });
+        this.pushFeed(`${spinName}!  ·  +${event.points.toLocaleString('ko-KR')}`, PIECE_COLORS.T);
+        this.shake = Math.max(this.shake, 0.08);
       } else if (event.type === 'banner') {
         // 변형이 보내는 큰 띠 (추월, 한 바퀴 등). 새 띠가 오면 이전 띠는 지운다
         this.effects = this.effects.filter((effect) => effect.kind !== 'banner');
@@ -105,7 +118,6 @@ export class Renderer {
       } else if (event.type === 'hardDrop') {
         this.shake = Math.max(this.shake, 0.08);
       } else if (event.type === 'lock') {
-        if (!cleared) this.combo = 0;
         if (hardDrop && hardDrop.distance > 0) {
           const type = game?.engine.grid[event.cells[0][1]]?.[event.cells[0][0]] || 'I';
           this.effects.push({ kind: 'trail', cells: event.cells, distance: hardDrop.distance, color: PIECE_COLORS[type], timer: 0.22 });
@@ -135,18 +147,18 @@ export class Renderer {
 
   // 레벨·속도·개인 기록 변화를 알림 피드에 올린다
   watchGame(game, deltaSeconds) {
-    if (this.lastLevel !== null && game.level > this.lastLevel) this.pushFeed(`LEVEL UP  ·  LV ${game.level}`, THEME.accent);
+    if (this.lastLevel !== null && game.level > this.lastLevel) this.pushFeed(`레벨 업!  ·  레벨 ${game.level}`, THEME.accent);
     this.lastLevel = game.level;
     if (!this.beatBest && this.personalBest > 0 && game.variant.rankValue() > this.personalBest) {
       this.beatBest = true;
-      this.pushFeed('NEW PB  ·  최고 기록 돌파', THEME.good);
+      this.pushFeed('최고 기록 돌파!', THEME.good);
     }
     const ratio = game.rpm / game.targetRpm;
     const zone = ratio >= 0.9 ? 'boost' : ratio < 0.6 ? 'low' : 'mid';
     this.speedTimer = zone === this.pendingZone ? this.speedTimer + deltaSeconds : 0;
     this.pendingZone = zone;
     if (this.speedTimer > 1.5 && zone !== this.speedState) {
-      if (zone === 'boost' && this.speedState !== null) this.pushFeed('BOOST  ·  목표 속도 도달', THEME.good);
+      if (zone === 'boost' && this.speedState !== null) this.pushFeed('목표 속도 도달!', THEME.good);
       if (zone === 'low' && this.speedState !== null) this.pushFeed('속도 저하  ·  페달을 더 빨리', THEME.warn);
       this.speedState = zone;
     }
@@ -251,7 +263,9 @@ export class Renderer {
     game.variant.drawBoardSurround(this.painter, this.board);
     if (this.topCells) game.variant.drawTopStrip(this.painter, this.strip, this.board);
     this.drawParticles();
-    if (overlay) this.drawOverlay(overlay);
+    // scene: 변형이 화면 전체에 그리는 장면 (레이스 출발 그리드, 최종 순위)
+    if (overlay?.scene) overlay.scene(this.painter, { x: 0, y: 0, width: this.width, height: this.height });
+    else if (overlay) this.drawOverlay(overlay);
   }
 
   drawBoard(game) {
@@ -407,7 +421,7 @@ export class Renderer {
     const width = this.sideWidth;
     const right = left + width - cell * 0.5;
     const holdRect = { x: left, y: this.board.y, width, height: cell * 3.6 };
-    const holdTop = painter.panel(holdRect, 'HOLD');
+    const holdTop = painter.panel(holdRect, '보관');
     if (game.engine.holdType) {
       painter.piece(game.engine.holdType, left + width / 2, holdTop + cell * 0.9, cell * 0.8, game.engine.holdUsed ? 0.3 : 1);
     }
@@ -415,7 +429,7 @@ export class Renderer {
     const usesLevel = game.variant.usesLevel();
     const statsRect = { x: left, y: holdRect.y + holdRect.height + cell * 0.4, width,
       height: cell * ((headline ? 7.85 : 6.9) - (usesLevel ? 0 : 0.95)) };
-    let cursorY = painter.panel(statsRect, headline ? headline.label : 'SCORE');
+    let cursorY = painter.panel(statsRect, headline ? headline.label : '점수');
     if (headline) {
       painter.label(headline.unit, right, cursorY + cell * 1.2, { align: 'right', size: 0.5 });
       context.font = `600 ${Math.round(0.5 * cell)}px "Chakra Petch", sans-serif`;
@@ -434,12 +448,12 @@ export class Renderer {
       painter.text(value, right, cursorY + cell * 0.05, { size: 0.75, hud: true, weight: 700, align: 'right', color });
       cursorY += cell * 0.95;
     };
-    if (headline) row('SCORE', game.engine.score.toLocaleString('ko-KR'));
-    row('LINES', String(game.engine.lines));
-    if (usesLevel) row('LEVEL', String(game.level), THEME.accent);
+    if (headline) row('점수', game.engine.score.toLocaleString('ko-KR'));
+    row('지운 줄', String(game.engine.lines));
+    if (usesLevel) row('레벨', String(game.level), THEME.accent);
     const remaining = Math.max(0, game.settings.maxSeconds - game.elapsed);
-    row('TIME', `${Math.floor(game.elapsed / 60)}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`);
-    painter.label(`${Math.ceil(remaining / 60)} MIN LEFT`, right, cursorY - cell * 0.3, { align: 'right', size: 0.36 });
+    row('시간', `${Math.floor(game.elapsed / 60)}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`);
+    painter.label(`${Math.ceil(remaining / 60)}분 남음`, right, cursorY - cell * 0.3, { align: 'right', size: 0.36 });
 
     // 아래에서부터: 플레이어 카드, 변형 안내, 알림 피드
     const bottom = this.board.y + this.board.height;
@@ -503,18 +517,18 @@ export class Renderer {
     const left = rect.x + cell * 0.5;
     const innerWidth = rect.width - cell;
     painter.panel(rect, null, { accent: THEME.good });
-    painter.label('PLAYER', left, rect.y + cell * 0.8);
+    painter.label('선수', left, rect.y + cell * 0.8);
     painter.text(this.playerLabel || '-', left, rect.y + cell * 1.5, { size: 0.6, weight: 700 });
     const score = game.variant.rankValue();
     if (this.personalBest > 0) {
       const beaten = score > this.personalBest;
-      painter.label(beaten ? 'NEW PB' : `PB ${this.personalBest.toLocaleString('ko-KR')}`, left, rect.y + cell * 2.2,
+      painter.label(beaten ? '최고 기록!' : `최고 ${this.personalBest.toLocaleString('ko-KR')}`, left, rect.y + cell * 2.2,
         { color: beaten ? THEME.good : THEME.quiet });
       painter.label(beaten ? `+${(score - this.personalBest).toLocaleString('ko-KR')}` : `${Math.round((score / this.personalBest) * 100)}%`,
         left + innerWidth, rect.y + cell * 2.2, { align: 'right', color: beaten ? THEME.good : THEME.text });
       painter.bar({ x: left, y: rect.y + cell * 2.4, width: innerWidth, height: cell * 0.14 }, score / this.personalBest, beaten ? THEME.good : THEME.accent);
     } else {
-      painter.label('FIRST RUN  ·  첫 기록 도전', left, rect.y + cell * 2.3);
+      painter.label('첫 기록 도전', left, rect.y + cell * 2.3);
     }
   }
 
@@ -525,7 +539,7 @@ export class Renderer {
     let panelTop = this.board.y;
     if (!game.variant.showsOwnQueue) {
       const nextRect = { x: left, y: panelTop, width, height: cell * 8.2 };
-      const nextTop = painter.panel(nextRect, 'NEXT');
+      const nextTop = painter.panel(nextRect, '다음');
       painter.piece(game.engine.queue[0], left + width / 2, nextTop + cell * 1.1, cell * 0.85);
       for (let i = 1; i < 4; i++) painter.piece(game.engine.queue[i], left + width / 2, nextTop + cell * 1.4 + i * cell * 1.55, cell * 0.55, 0.7);
       panelTop += nextRect.height + cell * 0.4;
@@ -534,7 +548,7 @@ export class Renderer {
     game.variant.drawPanel(painter, panelRect);
   }
 
-  // overlay: { title, lines: [], big } — 카운트다운·일시정지
+  // overlay: { title, lines: [], big } — 카운트다운·일시정지. { scene: (painter, screen) => ... } 는 draw 가 따로 부른다
   drawOverlay(overlay) {
     const { context, painter, board, cell } = this;
     context.fillStyle = 'rgba(6,9,13,0.82)';

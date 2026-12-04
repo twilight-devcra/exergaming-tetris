@@ -57,7 +57,18 @@ const KICKS_I = {
   '0>3': [[0, 0], [-1, 0], [2, 0], [-1, 2], [2, -1]],
 };
 
+// 점수 (가이드라인, 모두 × 레벨 × 변형 배율)
+// - 줄 지우기 100/300/500/800, T-스핀 0~3줄 400/800/1200/1600, 미니 T-스핀 0~2줄 100/200/400
+// - 백투백: 어려운 지우기(네 줄, 줄을 지운 T-스핀)를 다른 지우기 없이 이어서 하면 그 지우기 점수 ×1.5
+//   (보통 지우기는 사슬을 끊고, 줄을 못 지운 T-스핀과 지우지 않은 블록은 끊지 않는다)
+// - 콤보: 블록을 놓을 때마다 줄을 지우면 이어진다. 이어진 횟수 × 50 (두 번째 지우기부터)
 const LINE_POINTS = [0, 100, 300, 500, 800];
+const SPIN_POINTS = { full: [400, 800, 1200, 1600], mini: [100, 200, 400] };
+const BACK_TO_BACK = 1.5;
+const COMBO_POINTS = 50;
+// T 블록 3×3 상자의 네 모서리, 그리고 회전 상태마다 T 가 가리키는 쪽의 두 모서리
+const T_CORNERS = [[0, 0], [2, 0], [2, 2], [0, 2]];
+const T_FRONT = [[[0, 0], [2, 0]], [[2, 0], [2, 2]], [[2, 2], [0, 2]], [[0, 2], [0, 0]]];
 
 // 가이드라인 낙하 속도: 한 줄 내려가는 데 걸리는 초 = (0.8 - (레벨-1)×0.007)^(레벨-1)
 export function gravityRowsPerSecond(level) {
@@ -95,6 +106,9 @@ export class Engine {
     this.lines = 0;
     this.level = 1;            // 줄 점수에 곱한다 (게임이 매 프레임 정한다)
     this.pointsMultiplier = 1; // 줄 지우기 점수 배율 (변형 규칙이 매 프레임 정한다)
+    this.combo = -1;           // 줄을 지운 블록이 이어진 횟수 - 1 (-1 = 이어지지 않음)
+    this.backToBack = false;   // 마지막 지우기가 어려운 지우기였는가
+    this.lastKick = null;      // 마지막 동작이 회전이면 쓴 벽 차기 번호 (0~4), 아니면 null (T-스핀 판정)
     this.over = false;
     this.overReason = '';
     this.events = [];          // 화면 효과·변형 규칙용. 게임이 프레임마다 비운다
@@ -147,6 +161,7 @@ export class Engine {
     this.lockTimer = 0;
     this.lockResets = 0;
     this.lowestY = this.piece.y;
+    this.lastKick = null;
     this.events.push({ type: 'spawn', pieceType: type });
     return true;
   }
@@ -180,6 +195,7 @@ export class Engine {
     const moved = { ...this.piece, x: this.piece.x + deltaX };
     if (!this.fits(moved)) return false;
     this.piece = moved;
+    this.lastKick = null;
     this.afterManeuver();
     return true;
   }
@@ -189,10 +205,11 @@ export class Engine {
     const from = this.piece.rotation;
     const to = (from + direction + 4) % 4;
     const kicks = (this.piece.type === 'I' ? KICKS_I : KICKS_JLSTZ)[`${from}>${to}`];
-    for (const [kickX, kickY] of kicks) {
+    for (const [index, [kickX, kickY]] of kicks.entries()) {
       const rotated = { ...this.piece, rotation: to, x: this.piece.x + kickX, y: this.piece.y - kickY };
       if (this.fits(rotated)) {
         this.piece = rotated;
+        this.lastKick = index;
         this.afterManeuver();
         return true;
       }
@@ -211,6 +228,7 @@ export class Engine {
     if (!this.piece) return;
     const distance = this.ghostY() - this.piece.y;
     this.piece = { ...this.piece, y: this.piece.y + distance };
+    if (distance > 0) this.lastKick = null;
     this.score += distance * 2;
     this.events.push({ type: 'hardDrop', distance });
     this.lock();
@@ -270,7 +288,22 @@ export class Engine {
     this.events.push({ type: 'garbage', count });
   }
 
+  // T-스핀 판정 (3 모서리 규칙): T 블록의 마지막 동작이 회전이고, 3×3 상자의 네 모서리 중 셋 이상이 막혀 있으면
+  // (벽·바닥 포함) T-스핀. T 가 가리키는 쪽 두 모서리가 다 막혔거나 마지막 벽 차기(5번째)로 들어갔으면 T-스핀, 아니면 미니
+  tSpinKind() {
+    const piece = this.piece;
+    if (piece.type !== 'T' || this.lastKick === null) return null;
+    const blocked = ([dx, dy]) => {
+      const x = piece.x + dx;
+      const y = piece.y + dy;
+      return x < 0 || x >= BOARD_WIDTH || y >= BOARD_HEIGHT || (y >= 0 && !!this.grid[y][x]);
+    };
+    if (T_CORNERS.filter(blocked).length < 3) return null;
+    return T_FRONT[piece.rotation].every(blocked) || this.lastKick === 4 ? 'full' : 'mini';
+  }
+
   lock() {
+    const spin = this.tSpinKind();
     const cells = this.cellsOf(this.piece);
     const type = this.piece.type;
     for (const [x, y] of cells) {
@@ -284,22 +317,39 @@ export class Engine {
       this.end('lockout');
       return;
     }
-    this.clearLines();
+    this.clearLines(spin);
   }
 
-  clearLines() {
-    const level = this.level;
+  // spin = 'full' | 'mini' | null (방금 놓은 블록의 T-스핀)
+  clearLines(spin = null) {
+    const scale = this.level * this.pointsMultiplier;
     const fullRows = [];
     this.grid.forEach((row, rowIndex) => {
       if (row.every(Boolean)) fullRows.push(rowIndex);
     });
-    if (!fullRows.length) return;
+    const count = fullRows.length;
+    if (!count) {
+      this.combo = -1;
+      // 줄을 못 지운 T-스핀도 점수가 있다 (백투백 사슬은 그대로)
+      if (spin) {
+        const points = Math.round(SPIN_POINTS[spin][0] * scale);
+        this.score += points;
+        this.events.push({ type: 'tspin', spin, points, multiplier: this.pointsMultiplier });
+      }
+      return;
+    }
     this.grid = this.grid.filter((row, rowIndex) => !fullRows.includes(rowIndex));
     while (this.grid.length < BOARD_HEIGHT) this.grid.unshift(Array(BOARD_WIDTH).fill(null));
-    const points = Math.round(LINE_POINTS[fullRows.length] * level * this.pointsMultiplier);
+    const base = (spin && SPIN_POINTS[spin][count]) || LINE_POINTS[count];
+    const difficult = count === 4 || !!spin;
+    const backToBack = difficult && this.backToBack;
+    this.backToBack = difficult;
+    this.combo++;
+    const points = Math.round((base * (backToBack ? BACK_TO_BACK : 1) + COMBO_POINTS * this.combo) * scale);
     this.score += points;
-    this.lines += fullRows.length;
-    this.events.push({ type: 'clear', rows: fullRows, count: fullRows.length, points, multiplier: this.pointsMultiplier });
+    this.lines += count;
+    this.events.push({ type: 'clear', rows: fullRows, count, points, multiplier: this.pointsMultiplier,
+      spin, backToBack, combo: this.combo, basePoints: Math.round(base * scale) });
   }
 
   // 낙하와 고정 지연을 진행한다. rowsPerSecond = 지금 낙하 속도, softDrop = 아래 키를 누르고 있는가
@@ -315,6 +365,7 @@ export class Engine {
         break;
       }
       this.piece = lowered;
+      this.lastKick = null;
       if (softDrop) this.score += 1;
       if (this.piece.y > this.lowestY) {
         this.lowestY = this.piece.y;
