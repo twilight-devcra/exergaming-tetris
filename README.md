@@ -4,6 +4,8 @@ A falling-block puzzle played on a stationary bike. This is a prototype for test
 
 ## Run
 
+Play online: https://twilight-devcra.github.io/exergaming-tetris/ (redeployed automatically on every push to `main` by `.github/workflows/pages.yml`).
+
 No build step and no dependencies.
 
 ```bash
