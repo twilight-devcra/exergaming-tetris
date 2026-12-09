@@ -451,7 +451,7 @@ export class Renderer {
     if (headline) row('점수', game.engine.score.toLocaleString('ko-KR'));
     row('지운 줄', String(game.engine.lines));
     if (usesLevel) row('레벨', String(game.level), THEME.accent);
-    const remaining = Math.max(0, game.settings.maxSeconds - game.elapsed);
+    const remaining = game.variant.remainingSeconds();
     row('시간', `${Math.floor(game.elapsed / 60)}:${String(Math.floor(game.elapsed % 60)).padStart(2, '0')}`);
     painter.label(`${Math.ceil(remaining / 60)}분 남음`, right, cursorY - cell * 0.3, { align: 'right', size: 0.36 });
 

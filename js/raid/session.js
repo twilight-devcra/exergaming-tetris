@@ -1,0 +1,287 @@
+// 레이드 연결: 중계 서버(relay/relay.js)를 거쳐 같은 방의 태블릿끼리 이야기한다.
+// - 방장 태블릿이 보스(js/raid/boss.js)를 돌리고, 0.5초마다 전체 상태(스냅샷)를, 새 소식(log)은 바로 모두에게 보낸다.
+// - 팀원 태블릿은 0.25초마다 자기 상태와 아직 방장이 받았다고 확인하지 않은 이벤트를 보낸다 (스냅샷의 lastSeq 로 확인).
+//   그래서 잠깐 끊겨도 피해가 사라지거나 두 번 들어가지 않는다.
+// - 방장이 끊기면 중계 서버가 다른 사람을 방장으로 정하고, 그 태블릿이 마지막 스냅샷에서 보스를 이어서 돌린다.
+// - 혼자 연습(offline): 중계 없이 이 태블릿이 방장. 시뮬레이션 팀원(봇)과 할 수 있다.
+import { RaidBoss } from './boss.js';
+
+const SNAPSHOT_SECONDS = 0.5;
+const REPORT_SECONDS = 0.25;
+const PING_SECONDS = 2;
+const now = () => performance.now();
+
+// 중계 주소: 설정 > 주소창 ?relay= > 이 페이지를 연 서버 (node server.js 는 같은 포트에서 중계도 한다)
+export function relayUrlFor(setting) {
+  if (setting) return setting;
+  const fromQuery = new URLSearchParams(globalThis.location?.search || '').get('relay');
+  if (fromQuery) return fromQuery;
+  if (globalThis.location?.protocol === 'http:') return `ws://${location.host}`;
+  return '';
+}
+
+export class RaidSession {
+  // member: { label, grade }
+  constructor({ url = '', member }) {
+    this.url = url;
+    this.me = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    this.info = { label: member.label, grade: member.grade };
+    this.status = 'idle';     // idle | connecting | in-room | error | closed
+    this.error = null;        // 'no-relay' | 'no-room' | 'room-full' | 'connect'
+    this.offline = false;
+    this.socket = null;
+    this.connected = false;   // 지금 중계와 연결되어 있나
+    this.wantOpen = false;
+    this.action = null;       // 연결되면 보낼 것: { t: 'create' } | { t: 'join', room }
+    this.room = null;
+    this.hostId = null;
+    this.relayMembers = [];
+    this.boss = null;         // 방장일 때만
+    this.view = null;         // 화면이 읽는 최근 보스 상태
+    this.viewAt = 0;
+    this.lastLogId = null;    // 처리한 마지막 소식 번호
+    this.pendingLog = [];     // 아직 게임이 가져가지 않은 소식
+    this.seq = 0;
+    this.unacked = [];        // 방장이 아직 확인하지 않은 내 이벤트
+    this.latestReport = null;
+    this.reportTimer = 0;
+    this.snapshotTimer = 0;
+    this.pingTimer = 0;
+    this.rtt = null;          // 중계까지 왕복 (ms)
+    this.reconnectDelay = 500;
+    this.reconnectTimer = null;
+  }
+
+  get isHost() { return this.offline || (!!this.hostId && this.hostId === this.me); }
+
+  // ---------- 방 ----------
+  createRoom() { this.open({ t: 'create' }); }
+  joinRoom(code) { this.open({ t: 'join', room: String(code) }); }
+
+  startOffline() {
+    this.offline = true;
+    this.status = 'in-room';
+    this.room = null;
+    this.boss = new RaidBoss();
+    this.boss.addMember(this.me, this.info);
+    this.view = this.boss.state;
+    this.lastLogId = this.boss.state.nextLogId - 1;
+  }
+
+  open(action) {
+    if (!this.url) {
+      this.status = 'error';
+      this.error = 'no-relay';
+      return;
+    }
+    this.action = action;
+    this.wantOpen = true;
+    this.status = 'connecting';
+    this.error = null;
+    this.connect();
+  }
+
+  leave() {
+    this.wantOpen = false;
+    clearTimeout(this.reconnectTimer);
+    if (this.socket) {
+      this.socket.onclose = null;
+      this.socket.close();
+    }
+    this.socket = null;
+    this.connected = false;
+    this.status = 'closed';
+  }
+
+  connect() {
+    let socket;
+    try {
+      socket = new WebSocket(this.url);
+    } catch {
+      this.fail('connect');
+      return;
+    }
+    this.socket = socket;
+    socket.onopen = () => this.send({ ...this.action, member: this.me });
+    socket.onmessage = (message) => {
+      let data;
+      try { data = JSON.parse(message.data); } catch { return; }
+      this.onRelay(data);
+    };
+    socket.onclose = () => {
+      if (this.socket !== socket) return;
+      this.connected = false;
+      if (!this.wantOpen) return;
+      if (this.status === 'connecting' && !this.room) return this.fail('connect'); // 처음부터 못 붙음
+      // 끊김: 같은 방에 같은 id 로 다시 들어간다 (게임은 그동안 이 태블릿에서 계속된다)
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = setTimeout(() => this.wantOpen && this.connect(), this.reconnectDelay);
+      this.reconnectDelay = Math.min(4000, this.reconnectDelay * 2);
+    };
+  }
+
+  fail(reason) {
+    this.status = 'error';
+    this.error = reason;
+    this.wantOpen = false;
+  }
+
+  send(message) {
+    if (this.socket?.readyState === 1) this.socket.send(JSON.stringify(message));
+  }
+
+  sendTo(to, data) { this.send({ t: 'send', to, data }); }
+
+  onRelay(message) {
+    if (message.t === 'welcome') {
+      this.room = message.room;
+      this.action = { t: 'join', room: message.room }; // 다시 연결하면 이 방으로
+      this.connected = true;
+      this.status = 'in-room';
+      this.reconnectDelay = 500;
+      this.setMembers(message.host, message.members);
+    } else if (message.t === 'members') {
+      this.setMembers(message.host, message.members);
+    } else if (message.t === 'msg') {
+      this.onData(message.from, message.data || {});
+    } else if (message.t === 'pong') {
+      this.rtt = Math.round(now() - message.at);
+    } else if (message.t === 'error') {
+      this.fail(message.reason);
+      this.socket?.close();
+    }
+  }
+
+  setMembers(hostId, members) {
+    this.hostId = hostId;
+    this.relayMembers = members;
+    if (this.isHost && !this.boss) {
+      // 방장이 됐다: 방을 만들었거나, 이전 방장이 끊겨 넘겨받았다 (마지막 스냅샷에서 이어서)
+      this.boss = new RaidBoss(this.view && !this.offline ? this.view : null);
+      this.boss.state.nextLogId += 100; // 이전 방장이 마지막에 보낸 소식과 번호가 겹치지 않게
+      this.boss.addMember(this.me, this.info);
+      this.boss.apply(this.me, this.unacked); // 아직 전하지 못한 내 피해는 직접 넣는다
+      this.unacked = [];
+      if (this.lastLogId === null) this.lastLogId = this.boss.state.nextLogId - 1;
+      this.view = this.boss.state;
+    } else if (!this.isHost && this.boss) {
+      this.boss = null; // 다시 들어와 보니 다른 사람이 방장
+      this.view = structuredClone(this.view);
+    }
+    if (this.boss) this.boss.setConnected(members.filter((member) => member.connected).map((member) => member.id));
+  }
+
+  onData(from, data) {
+    if (this.boss) {
+      if (data.type !== 'report') return;
+      this.boss.addMember(from, data.info || {});
+      if (data.state) this.boss.report(from, data.state);
+      if (Array.isArray(data.events)) this.boss.apply(from, data.events);
+    } else if (from === this.hostId) {
+      if (data.type === 'snap' && data.state) {
+        this.view = data.state;
+        this.viewAt = now();
+        this.takeEntries(data.state.log || []);
+        // 방장이 받은 내 이벤트는 지운다
+        const mine = data.state.members?.[this.me];
+        if (mine) this.unacked = this.unacked.filter((event) => event.seq > mine.lastSeq);
+      } else if (data.type === 'log') {
+        this.takeEntries(data.entries || []);
+      }
+    }
+  }
+
+  takeEntries(entries) {
+    if (this.lastLogId === null) {
+      // 처음 받은 소식: 지난 것은 건너뛴다 (늦게 들어온 사람이 지난 공격을 맞지 않게)
+      this.lastLogId = Math.max(0, ...entries.map((entry) => entry.id));
+      return;
+    }
+    for (const entry of [...entries].sort((a, b) => a.id - b.id)) {
+      if (entry.id <= this.lastLogId) continue;
+      this.lastLogId = entry.id;
+      this.pendingLog.push(entry);
+    }
+  }
+
+  // ---------- 게임이 쓰는 것 ----------
+  // 내 상태 (게임이 매 프레임 알려 준다): { ratio, stack, junk, downed }
+  report(state) {
+    this.latestReport = state;
+    this.reportedAt = now();
+  }
+
+  // 게임이 1초 넘게 상태를 안 알려 주면 (판을 그만둠) 보내지 않는다: 방장이 '없는 사람'으로 본다
+  freshReport() { return this.latestReport && now() - this.reportedAt < 1000 ? this.latestReport : null; }
+
+  // 내 이벤트: { type: 'pedal', units } | { type: 'clear', lines, points }
+  push(event) {
+    const numbered = { ...event, seq: ++this.seq };
+    if (this.boss) this.boss.apply(this.me, [numbered]);
+    else this.unacked.push(numbered);
+  }
+
+  // 지난번 이후의 보스 소식 (공격, 도움, 단계, 끝 ...)
+  takeLog() {
+    const entries = this.pendingLog;
+    this.pendingLog = [];
+    return entries;
+  }
+
+  // 레이드 시각 (팀원은 마지막 스냅샷에서 흐른 시간을 더한다)
+  raidTime() {
+    if (!this.view) return 0;
+    if (this.boss || this.view.status !== 'running') return this.view.t;
+    return this.view.t + (now() - this.viewAt) / 1000;
+  }
+
+  memberList() {
+    if (!this.view) return [];
+    return this.view.order.map((id) => this.view.members[id]).filter(Boolean);
+  }
+
+  // ---------- 방장 조작 ----------
+  start() { if (this.boss && this.boss.state.status !== 'running') { this.boss.start(); this.broadcastSnapshot(); } }
+  toLobby() { if (this.boss) { this.boss.toLobby(); this.broadcastSnapshot(); } }
+  addBot() { if (this.boss && this.boss.state.status !== 'running') this.boss.addBot(); }
+  removeBot() { if (this.boss) this.boss.removeBot(); }
+
+  broadcastSnapshot() {
+    if (this.boss && !this.offline) this.sendTo('*', { type: 'snap', state: this.boss.state });
+  }
+
+  // 매 프레임 (게임 화면이 아니어도: 방장이 쉬는 중에도 보스는 돌아간다)
+  update(deltaSeconds) {
+    if (this.status !== 'in-room') return;
+    if (this.boss) {
+      const fresh = this.freshReport();
+      if (fresh) this.boss.report(this.me, fresh);
+      this.boss.tick(deltaSeconds);
+      const entries = this.boss.state.log.filter((entry) => entry.id > this.lastLogId);
+      if (entries.length) {
+        this.lastLogId = entries[entries.length - 1].id;
+        this.pendingLog.push(...entries);
+        if (!this.offline) this.sendTo('*', { type: 'log', entries });
+      }
+      this.view = this.boss.state;
+      this.snapshotTimer -= deltaSeconds;
+      if (this.snapshotTimer <= 0) {
+        this.snapshotTimer = SNAPSHOT_SECONDS;
+        this.broadcastSnapshot();
+      }
+    } else {
+      this.reportTimer -= deltaSeconds;
+      if (this.reportTimer <= 0 && this.hostId) {
+        this.reportTimer = REPORT_SECONDS;
+        this.sendTo(this.hostId, { type: 'report', info: this.info, state: this.freshReport(), events: this.unacked.slice(0, 200) });
+      }
+    }
+    if (!this.offline) {
+      this.pingTimer -= deltaSeconds;
+      if (this.pingTimer <= 0) {
+        this.pingTimer = PING_SECONDS;
+        this.send({ t: 'ping', at: now() });
+      }
+    }
+  }
+}

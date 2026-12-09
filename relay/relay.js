@@ -1,0 +1,228 @@
+// 레이드 중계 서버 (relay): 같은 방의 태블릿끼리 메시지를 전달만 한다. 게임 규칙은 모른다 (보스는 방장 태블릿이 돌린다).
+// 의존성 없는 WebSocket 서버. server.js 가 같은 포트에 붙여 쓰고, 따로 띄울 수도 있다: node relay/relay.js (PORT, 기본 8787)
+//
+// 클라이언트 → 중계
+//   { t: 'create', member }            방 만들기 (만든 사람이 방장). member = 태블릿이 정한 임의 id
+//   { t: 'join', room, member }        방 들어가기 (같은 member 로 다시 들어오면 이어서)
+//   { t: 'send', to, data }            to = member id 또는 '*' (나를 뺀 모두)
+//   { t: 'ping', at }                  → { t: 'pong', at }
+// 중계 → 클라이언트
+//   { t: 'welcome', room, host, members }   members = [{ id, connected }]
+//   { t: 'members', host, members }         누가 들어오고 나가거나 방장이 바뀌면
+//   { t: 'msg', from, data }
+//   { t: 'error', reason }                  'no-room' | 'room-full' | 'bad-message'
+// 방장 연결이 HOST_GRACE_MS 넘게 끊기면 가장 먼저 들어온 연결된 사람이 방장이 된다. 아무도 없는 방은 ROOM_IDLE_MS 뒤에 지운다.
+const crypto = require('crypto');
+
+const HOST_GRACE_MS = 4000;
+const ROOM_IDLE_MS = 10 * 60 * 1000;
+const MAX_MEMBERS = 30;
+const MAX_ROOMS = 2000;
+const MAX_MESSAGE_BYTES = 64 * 1024;
+const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
+const rooms = new Map(); // code → { code, host, members: Map id → { id, socket, joinedAt }, hostTimer, idleTimer }
+
+function newRoomCode() {
+  for (let tries = 0; tries < 100; tries++) {
+    const code = String(1000 + Math.floor(Math.random() * 9000));
+    if (!rooms.has(code)) return code;
+  }
+  return null;
+}
+
+// ---------- WebSocket (RFC 6455, 텍스트 메시지만) ----------
+function frame(text) {
+  const payload = Buffer.from(text);
+  const length = payload.length;
+  const header = length < 126 ? Buffer.from([0x81, length])
+    : length < 65536 ? Buffer.from([0x81, 126, length >> 8, length & 255])
+      : Buffer.concat([Buffer.from([0x81, 127]), (() => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(length)); return b; })()]);
+  return Buffer.concat([header, payload]);
+}
+
+function controlFrame(opcode, payload = Buffer.alloc(0)) {
+  return Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload]);
+}
+
+class Socket {
+  constructor(tcp, onText, onClose) {
+    this.tcp = tcp;
+    this.buffer = Buffer.alloc(0);
+    this.open = true;
+    this.onText = onText;
+    this.onClose = onClose;
+    this.alive = true;
+    tcp.setNoDelay(true);
+    tcp.on('data', (chunk) => this.receive(chunk));
+    tcp.on('close', () => this.closed());
+    tcp.on('error', () => this.closed());
+  }
+
+  send(message) {
+    if (this.open) this.tcp.write(frame(typeof message === 'string' ? message : JSON.stringify(message)));
+  }
+
+  close() {
+    if (!this.open) return;
+    try { this.tcp.write(controlFrame(0x8)); } catch { /* 이미 끊김 */ }
+    this.tcp.end();
+    this.closed();
+  }
+
+  closed() {
+    if (!this.open) return;
+    this.open = false;
+    this.tcp.destroy();
+    this.onClose(this);
+  }
+
+  receive(chunk) {
+    this.buffer = Buffer.concat([this.buffer, chunk]);
+    while (this.buffer.length >= 2) {
+      const first = this.buffer[0];
+      const second = this.buffer[1];
+      const opcode = first & 0x0f;
+      const masked = (second & 0x80) !== 0;
+      let length = second & 0x7f;
+      let offset = 2;
+      if (length === 126) {
+        if (this.buffer.length < 4) return;
+        length = this.buffer.readUInt16BE(2);
+        offset = 4;
+      } else if (length === 127) {
+        if (this.buffer.length < 10) return;
+        length = Number(this.buffer.readBigUInt64BE(2));
+        offset = 10;
+      }
+      if (length > MAX_MESSAGE_BYTES || !masked) return this.close(); // 브라우저는 늘 가린다(mask)
+      if (this.buffer.length < offset + 4 + length) return;
+      const mask = this.buffer.subarray(offset, offset + 4);
+      const payload = Buffer.from(this.buffer.subarray(offset + 4, offset + 4 + length));
+      for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4];
+      this.buffer = this.buffer.subarray(offset + 4 + length);
+      this.alive = true;
+      if (opcode === 0x1) this.onText(this, payload.toString('utf8'));
+      else if (opcode === 0x8) return this.close();
+      else if (opcode === 0x9) this.tcp.write(controlFrame(0xA, payload));
+      // 0xA (pong), 이어 붙인 조각(0x0) 은 무시: 브라우저는 작은 메시지를 나누지 않는다
+    }
+  }
+}
+
+// ---------- 방 ----------
+function memberList(room) {
+  return [...room.members.values()].map((member) => ({ id: member.id, connected: !!member.socket }));
+}
+
+function announce(room) {
+  const message = JSON.stringify({ t: 'members', host: room.host, members: memberList(room) });
+  for (const member of room.members.values()) member.socket?.send(message);
+}
+
+function touchIdle(room) {
+  clearTimeout(room.idleTimer);
+  const anyone = [...room.members.values()].some((member) => member.socket);
+  if (!anyone) room.idleTimer = setTimeout(() => rooms.delete(room.code), ROOM_IDLE_MS);
+}
+
+function enter(room, memberId, socket) {
+  const existing = room.members.get(memberId);
+  if (existing?.socket && existing.socket !== socket) {
+    existing.socket.room = null; // 예전 연결은 조용히 닫는다 (같은 태블릿이 다시 들어옴)
+    existing.socket.close();
+  }
+  room.members.set(memberId, { id: memberId, socket, joinedAt: existing?.joinedAt ?? Date.now() });
+  socket.room = room;
+  socket.member = memberId;
+  if (room.host === memberId) clearTimeout(room.hostTimer);
+  touchIdle(room);
+  socket.send({ t: 'welcome', room: room.code, host: room.host, members: memberList(room) });
+  announce(room);
+}
+
+function leave(socket) {
+  const room = socket.room;
+  if (!room) return;
+  const member = room.members.get(socket.member);
+  if (!member || member.socket !== socket) return;
+  member.socket = null;
+  if (room.host === member.id) {
+    clearTimeout(room.hostTimer);
+    room.hostTimer = setTimeout(() => {
+      if (room.members.get(room.host)?.socket) return;
+      const next = [...room.members.values()].filter((candidate) => candidate.socket).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+      if (next) {
+        room.host = next.id;
+        announce(room);
+      }
+    }, HOST_GRACE_MS);
+  }
+  touchIdle(room);
+  announce(room);
+}
+
+function handle(socket, text) {
+  let message;
+  try { message = JSON.parse(text); } catch { return socket.send({ t: 'error', reason: 'bad-message' }); }
+  const memberId = typeof message.member === 'string' ? message.member.slice(0, 40) : null;
+  if (message.t === 'ping') {
+    socket.send({ t: 'pong', at: message.at });
+  } else if (message.t === 'create' && memberId) {
+    const code = rooms.size < MAX_ROOMS ? newRoomCode() : null;
+    if (!code) return socket.send({ t: 'error', reason: 'room-full' });
+    const room = { code, host: memberId, members: new Map(), hostTimer: null, idleTimer: null };
+    rooms.set(code, room);
+    enter(room, memberId, socket);
+  } else if (message.t === 'join' && memberId) {
+    const room = rooms.get(String(message.room));
+    if (!room) return socket.send({ t: 'error', reason: 'no-room' });
+    if (!room.members.has(memberId) && room.members.size >= MAX_MEMBERS) return socket.send({ t: 'error', reason: 'room-full' });
+    enter(room, memberId, socket);
+  } else if (message.t === 'send' && socket.room) {
+    const room = socket.room;
+    const out = JSON.stringify({ t: 'msg', from: socket.member, data: message.data });
+    if (message.to === '*') {
+      for (const member of room.members.values()) if (member.id !== socket.member) member.socket?.send(out);
+    } else {
+      room.members.get(message.to)?.socket?.send(out);
+    }
+  }
+}
+
+// http 서버의 WebSocket 연결 요청(upgrade)을 받는다
+function attachRelay(server) {
+  server.on('upgrade', (request, tcp) => {
+    const key = request.headers['sec-websocket-key'];
+    if (!key || (request.headers.upgrade || '').toLowerCase() !== 'websocket') return tcp.destroy();
+    const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
+    tcp.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade', `Sec-WebSocket-Accept: ${accept}`, '', ''].join('\r\n'));
+    new Socket(tcp, handle, leave);
+  });
+  // 끊긴 줄 모르는 연결 정리: 30초마다 ping, 응답 없으면 닫는다
+  const sweep = setInterval(() => {
+    for (const room of rooms.values()) {
+      for (const member of room.members.values()) {
+        const socket = member.socket;
+        if (!socket) continue;
+        if (!socket.alive) socket.close();
+        else {
+          socket.alive = false;
+          try { socket.tcp.write(controlFrame(0x9)); } catch { socket.close(); }
+        }
+      }
+    }
+  }, 30000);
+  sweep.unref();
+  server.on('close', () => clearInterval(sweep));
+  return server;
+}
+
+module.exports = { attachRelay };
+
+if (require.main === module) {
+  const http = require('http');
+  const port = process.env.PORT || 8787;
+  const server = http.createServer((request, response) => response.writeHead(200, { 'Content-Type': 'text/plain' }).end('raid relay'));
+  attachRelay(server).listen(port, () => console.log(`raid relay: ws://localhost:${port}`));
+}

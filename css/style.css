@@ -93,6 +93,31 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 .login-summary { flex: 1; text-align: center; font-size: 22px; font-weight: 700; }
 #btn-login-go { font-size: 22px; padding: 12px 48px; font-style: italic; }
 
+/* 레이드 대기실 */
+.lobby-card { width: min(820px, 96vw); display: flex; flex-direction: column; gap: 6px; }
+.lobby-card::before { background: var(--danger); }
+.lobby-card h2 { margin: 0; }
+.lobby-card .eyebrow { color: var(--danger); }
+.lobby-options { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.lobby-option { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.lobby-option h3 { margin: 10px 0 2px; }
+.raid-code { font-family: var(--hud-font); font-size: 40px; font-weight: 700; letter-spacing: 0.4em; text-align: center; padding: 4px 0 4px 0.4em;
+  border: 1px solid var(--edge); background: #070b10; min-height: 1.4em; }
+.code-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.code-pad button { padding: 8px 0; font-size: 20px; clip-path: none; }
+.room-head { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10px; }
+.room-head .step-label { display: block; width: auto; padding: 0; }
+.room-code { font-family: var(--hud-font); font-style: italic; font-weight: 700; font-size: 64px; line-height: 1; letter-spacing: 0.12em; color: #fff;
+  text-shadow: 0 0 24px rgba(255,59,92,0.45); }
+.room-link { font-family: var(--hud-font); font-size: 14px; color: var(--quiet); }
+.room-members { list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.room-members li { display: flex; justify-content: space-between; padding: 10px 14px; background: rgba(255,255,255,0.04); border-left: 3px solid var(--edge);
+  font-weight: 700; }
+.room-members li.me { border-left-color: var(--accent); background: rgba(34,229,255,0.1); }
+.room-members li.bot { color: var(--quiet); }
+.room-members li span { font-family: var(--hud-font); font-size: 12px; color: var(--quiet); letter-spacing: 0.08em; font-weight: 600; }
+.lobby-error { color: var(--danger); min-height: 1.2em; margin: 6px 0 0; font-weight: 700; }
+
 /* 일시정지 */
 .pause-card { text-align: center; min-width: 380px; }
 .pause-card::before { background: var(--warn); }
@@ -144,6 +169,10 @@ input[type="number"]:focus { outline: none; border-color: var(--accent); }
 .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; }
 .settings-grid label { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #c4ccd5; font-size: 14px; }
 .settings-grid label.check { justify-content: flex-start; }
+.settings-grid label.wide { grid-column: 1 / -1; }
+input[type="text"] { font: inherit; font-family: var(--hud-font); flex: 1; max-width: 420px; padding: 6px 8px; border: 1px solid var(--edge);
+  background: #070b10; color: var(--text); }
+input[type="text"]:focus { outline: none; border-color: var(--accent); }
 
 /* 시뮬레이터 */
 .simulator { position: fixed; left: 8px; top: 8px; width: 190px; background: var(--panel); border: 1px solid var(--edge);

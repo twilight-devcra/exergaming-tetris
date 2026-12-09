@@ -23,6 +23,7 @@ export class Variant {
   statusText() { return ''; }              // 보드 아래 한 줄 안내
   headline() { return null; }              // 왼쪽 큰 숫자를 점수 대신 다른 것으로: { label, value, unit }
   rankValue() { return this.game.engine.score; } // 개인 최고와 비교하는 값
+  remainingSeconds() { return Math.max(0, this.game.settings.maxSeconds - this.game.elapsed); } // 왼쪽 '남음' 표시
   summaryExtras() { return {}; }           // 판 기록에 덧붙이거나 바꿀 값 (score 를 바꾸면 순위도 그 값으로)
   topStripCells() { return 0; }            // 보드 위에 띠가 필요하면 그 높이 (칸)
   drawTopStrip(painter, strip, board) {}   // eslint-disable-line no-unused-vars

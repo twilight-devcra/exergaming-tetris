@@ -44,6 +44,45 @@
     </div>
   </section>
 
+  <!-- V6 레이드 대기실: 방 만들기 / 방 번호로 들어가기 / 혼자 연습 -->
+  <section id="screen-lobby" class="screen hidden">
+    <div class="card lobby-card">
+      <span class="eyebrow">보스 레이드 · 협동</span>
+      <h2>같이 탈 친구를 모아요</h2>
+      <p id="lobby-player" class="quiet"></p>
+      <div id="lobby-choose">
+        <div class="lobby-options">
+          <div class="lobby-option">
+            <h3>새 방</h3>
+            <button id="btn-raid-create" class="primary">방 만들기</button>
+            <button id="btn-raid-offline" class="small ghost">혼자 연습 (연결 없이)</button>
+          </div>
+          <div class="lobby-option">
+            <h3>방 번호로 들어가기</h3>
+            <div id="raid-code" class="raid-code"></div>
+            <div id="code-pad" class="code-pad"></div>
+            <button id="btn-raid-join" disabled>들어가기</button>
+          </div>
+        </div>
+      </div>
+      <div id="lobby-room" class="hidden">
+        <div class="room-head">
+          <div><span class="step-label">방 번호</span><div id="room-code" class="room-code"></div></div>
+          <span id="room-link" class="room-link"></span>
+        </div>
+        <ul id="room-members" class="room-members"></ul>
+        <div id="host-controls" class="row">
+          <button id="btn-bot-add" class="small">시뮬레이션 팀원 +</button>
+          <button id="btn-bot-remove" class="small">시뮬레이션 팀원 −</button>
+          <button id="btn-raid-start" class="primary">출발!</button>
+        </div>
+        <p id="room-wait" class="quiet">방장이 출발하면 다 같이 시작해요.</p>
+      </div>
+      <p id="lobby-error" class="lobby-error"></p>
+      <div class="row end"><button id="btn-lobby-back" class="ghost">나가기</button></div>
+    </div>
+  </section>
+
   <!-- 일시정지 -->
   <section id="screen-pause" class="screen hidden">
     <div class="card pause-card">
@@ -64,9 +103,11 @@
       <div id="result-score" class="result-score"></div>
       <p id="result-best" class="result-best"></p>
       <div id="result-detail" class="result-detail"></div>
-      <h3 id="standings-title">이번 주 반 순위</h3>
-      <table id="result-standings" class="standings"></table>
-      <p class="quiet small-text">반 점수 = 학생마다 이번 주 최고 점수의 평균</p>
+      <div id="standings-block">
+        <h3 id="standings-title">이번 주 반 순위</h3>
+        <table id="result-standings" class="standings"></table>
+        <p class="quiet small-text">반 점수 = 학생마다 이번 주 최고 점수의 평균</p>
+      </div>
       <div class="rating">
         <span>재미있었나요?</span>
         <button data-rating="3" class="face">😀</button>
@@ -99,6 +140,7 @@
         <label>V5 블록 하나에 필요한 바퀴 <input type="number" id="set-revolutionsPerRidePiece" min="0.5" max="10" step="0.5"></label>
         <label>안 밟으면 자동 멈춤 (초, 0 = 끔) <input type="number" id="set-autoPauseSeconds" min="0" max="60" step="1"></label>
         <label class="check"><input type="checkbox" id="set-showSimulator"> PC 페달 시뮬레이터 보이기</label>
+        <label class="wide">V6 레이드 중계 주소 (비우면 이 페이지를 연 서버) <input type="text" id="set-raidRelay" placeholder="wss://..." spellcheck="false"></label>
       </div>
       <h3>기록</h3>
       <div class="row">

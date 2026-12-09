@@ -1,9 +1,11 @@
-// 화면 흐름: 대기 → 누가 탈까요 → (레이스: 출발 그리드) → 카운트다운 → 게임 (↔ 일시정지) → (레이스: 최종 순위) → 결과 → 다시 하기 / 다음 사람
+// 화면 흐름: 대기 → 누가 탈까요 → (레이드: 대기실) → (레이스: 출발 그리드) → 카운트다운 → 게임 (↔ 일시정지) → (레이스: 최종 순위) → 결과 → 다시 하기 / 다음 사람
 import { Game } from './game.js';
 import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
 import { VARIANTS, variantById } from './variants/index.js';
+import { RaidSession, relayUrlFor } from './raid/session.js';
+import { RAID } from './raid/boss.js';
 import {
   GRADE_BANDS, bandOf, gradeLabel, loadSettings, saveSettings, saveGame, updateGame, loadGames, clearGames,
   personalBest, classStandings, gamesCsv,
@@ -12,13 +14,19 @@ import {
 const $ = (selector) => document.querySelector(selector);
 const COUNTDOWN_SECONDS = 3;
 const AUTO_PRESETS = [0, 0.7, 1, 1.3];
+const RAID_ERRORS = {
+  'no-relay': '중계 서버 주소가 없어요. 설정에서 레이드 중계 주소를 넣거나, 혼자 연습을 해 보세요.',
+  'no-room': '그런 방이 없어요. 방 번호를 확인해 주세요.',
+  'room-full': '방이 가득 찼어요.',
+  connect: '중계 서버에 연결하지 못했어요. 주소와 인터넷 연결을 확인해 주세요.',
+};
 
 const App = {
   settings: loadSettings(),
   renderer: new Renderer($('#game')),
   controls: new Controls(),
   pedalInput: new PedalInput(),
-  state: 'title',        // title | login | intro | countdown | playing | paused | finish | result | settings
+  state: 'title',        // title | login | lobby | intro | countdown | playing | paused | finish | result | settings
   game: null,
   player: null,          // { grade, classNo, studentNo }
   draft: { grade: null, classNo: null, studentNo: null },
@@ -30,10 +38,16 @@ const App = {
   lastRevolutions: 0,
   lastRecordId: null,
   lastTime: performance.now(),
+  raid: null,            // V6 레이드 연결 (RaidSession)
+  raidRound: null,       // 이 태블릿이 시작한 레이드 판 번호
+  raidCode: '',          // 대기실에서 누르는 방 번호
+  raidTickAt: performance.now(),
+  lobbyTimer: 0,
 
   init() {
     this.bindTitle();
     this.bindLogin();
+    this.bindLobby();
     this.bindPause();
     this.bindResult();
     this.bindSettings();
@@ -48,6 +62,10 @@ const App = {
       this.pedalInput.tryReconnect();
     }
     window.App = this; // 콘솔 디버그용
+    // 화면이 가려진 탭에서는 그림이 멈추므로, 레이드 연결(방장이면 보스)은 타이머로도 돌린다
+    setInterval(() => {
+      if (performance.now() - this.raidTickAt > 300) this.tickRaid();
+    }, 250);
     this.show('title');
     requestAnimationFrame((time) => this.frame(time));
   },
@@ -55,7 +73,7 @@ const App = {
   // ---------- 화면 전환 ----------
   show(state) {
     this.state = state;
-    const screens = { title: '#screen-title', login: '#screen-login', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
+    const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
     if (state === 'title') $('#title-variant').textContent = variantById(this.settings.variantId).title;
     $('#simulator').classList.toggle('hidden', !this.settings.showSimulator);
@@ -131,7 +149,122 @@ const App = {
     const { grade, classNo, studentNo } = this.draft;
     if (!(grade && classNo && studentNo)) return;
     this.player = { grade, classNo, studentNo };
-    this.startCountdown();
+    if (this.isRaidMode()) {
+      this.leaveRaid(); // 다른 학생이 타면 새로 방을 고른다
+      this.openLobby();
+    } else {
+      this.startCountdown();
+    }
+  },
+
+  // ---------- V6 레이드 대기실 ----------
+  isRaidMode() { return variantById(this.settings.variantId).id === 'v6'; },
+  playerText() { return `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`; },
+
+  bindLobby() {
+    const pad = $('#code-pad');
+    for (const key of ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0']) {
+      const button = document.createElement('button');
+      button.textContent = key;
+      button.onclick = () => {
+        if (this.raidCode.length < 4) this.raidCode += key;
+        this.renderLobby();
+      };
+      pad.append(button);
+    }
+    const erase = document.createElement('button');
+    erase.textContent = '←';
+    erase.onclick = () => {
+      this.raidCode = this.raidCode.slice(0, -1);
+      this.renderLobby();
+    };
+    pad.append(erase);
+    $('#btn-raid-create').onclick = () => { this.newRaid().createRoom(); this.renderLobby(); };
+    $('#btn-raid-offline').onclick = () => { this.newRaid().startOffline(); this.renderLobby(); };
+    $('#btn-raid-join').onclick = () => { this.newRaid().joinRoom(this.raidCode); this.renderLobby(); };
+    $('#btn-bot-add').onclick = () => { this.raid?.addBot(); this.renderLobby(); };
+    $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
+    $('#btn-raid-start').onclick = () => this.raid?.start();
+    $('#btn-lobby-back').onclick = () => {
+      if (this.raid?.status === 'in-room' || this.raid?.status === 'connecting') {
+        this.leaveRaid(); // 방에서 나와 방 고르기로
+        this.renderLobby();
+      } else {
+        this.leaveRaid();
+        this.show('title');
+      }
+    };
+  },
+
+  newRaid() {
+    this.leaveRaid();
+    this.raid = new RaidSession({ url: relayUrlFor(this.settings.raidRelay), member: { label: this.playerText(), grade: this.player.grade } });
+    this.raidRound = null;
+    return this.raid;
+  },
+
+  leaveRaid() {
+    this.raid?.leave();
+    this.raid = null;
+    this.raidRound = null;
+  },
+
+  // 대기실로 (결과 뒤 '다시 하기'면 같은 방, 방장은 팀을 대기실로 돌린다)
+  openLobby() {
+    if (this.raid?.isHost) this.raid.toLobby();
+    this.raidCode = '';
+    this.show('lobby');
+    this.renderLobby();
+  },
+
+  renderLobby() {
+    const raid = this.raid;
+    const inRoom = raid?.status === 'in-room';
+    $('#lobby-player').textContent = this.player ? this.playerText() : '';
+    $('#lobby-choose').classList.toggle('hidden', inRoom || raid?.status === 'connecting');
+    $('#lobby-room').classList.toggle('hidden', !inRoom);
+    $('#raid-code').textContent = this.raidCode.padEnd(4, '·');
+    $('#btn-raid-join').disabled = this.raidCode.length !== 4;
+    const error = $('#lobby-error');
+    error.textContent = raid?.status === 'connecting' ? '연결하는 중…' : raid?.status === 'error' ? RAID_ERRORS[raid.error] || '연결 오류' : '';
+    error.style.color = raid?.status === 'connecting' ? 'var(--quiet)' : '';
+    $('#btn-lobby-back').textContent = inRoom || raid?.status === 'connecting' ? '방 나가기' : '나가기';
+    if (!inRoom) return;
+    $('#room-code').textContent = raid.offline ? '연습' : raid.room;
+    $('#room-link').textContent = raid.offline ? '연결 없이 이 태블릿 혼자 (시뮬레이션 팀원을 넣을 수 있어요)'
+      : !raid.connected ? '다시 연결하는 중…'
+        : `${raid.isHost ? '내가 방장' : '방장이 출발을 눌러요'}${raid.rtt !== null ? `  ·  핑 ${raid.rtt}ms` : ''}`;
+    const members = raid.memberList();
+    const hostId = raid.offline ? raid.me : raid.hostId;
+    $('#room-members').innerHTML = members.length ? members.map((member) => {
+      const tags = [member.id === hostId ? '방장' : '', member.id === raid.me ? '나' : '', member.bot ? '시뮬레이션' : '',
+        !member.bot && !member.connected ? '끊김' : ''].filter(Boolean).join(' · ');
+      const classes = [member.id === raid.me ? 'me' : '', member.bot ? 'bot' : ''].join(' ');
+      return `<li class="${classes}">${member.label}<span>${tags}</span></li>`;
+    }).join('') : '<li class="bot">방장 태블릿의 소식을 기다리는 중…</li>';
+    const running = raid.view?.status === 'running';
+    $('#host-controls').classList.toggle('hidden', !raid.isHost);
+    $('#room-wait').classList.toggle('hidden', raid.isHost);
+    $('#btn-raid-start').disabled = running;
+    $('#btn-bot-add').disabled = running;
+    $('#btn-bot-remove').disabled = running || !members.some((member) => member.bot);
+    $('#room-wait').textContent = running ? '레이드가 진행 중이에요. 곧 합류해요!' : '방장이 출발하면 다 같이 시작해요.';
+  },
+
+  // 레이드 연결을 돌린다 (매 프레임, 화면이 가려지면 타이머로)
+  tickRaid() {
+    const time = performance.now();
+    const deltaSeconds = Math.min(1.5, (time - this.raidTickAt) / 1000);
+    this.raidTickAt = time;
+    if (!this.raid) return;
+    this.raid.update(deltaSeconds);
+    // 방장이 출발하면 (대기실이나 결과 화면에 있던) 모두 시작. 진행 중인 방에 들어오면 바로 합류
+    const view = this.raid.view;
+    if (['lobby', 'result'].includes(this.state) && view?.status === 'running' && view.round !== this.raidRound
+      && this.raid.raidTime() < RAID.SECONDS - 10) {
+      this.raidRound = view.round;
+      this.startCountdown();
+    }
   },
 
   // ---------- 게임 ----------
@@ -144,17 +277,23 @@ const App = {
       maxSeconds: this.settings.maxSeconds,
       revolutionsPerPiece: this.settings.revolutionsPerPiece,
       revolutionsPerRidePiece: this.settings.revolutionsPerRidePiece,
+      raid: this.isRaidMode() ? this.raid : null,
     };
   },
 
   startCountdown() {
+    if (this.isRaidMode() && this.raid?.view?.status !== 'running') {
+      this.openLobby(); // 레이드는 방장이 출발해야 시작한다
+      return;
+    }
     const VariantClass = variantById(this.settings.variantId);
     this.game = new Game(VariantClass, this.gameSettings(), VariantClass.courseSeed ? VariantClass.courseSeed() : Date.now());
     if (this.game.variant.loadField) this.game.variant.loadField(this.player, loadGames());
     this.renderer.playerLabel = `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`;
     this.renderer.resetRound();
     this.renderer.personalBest = personalBest(VariantClass.id, this.player);
-    this.countdown = COUNTDOWN_SECONDS;
+    // 레이드: 방장의 카운트다운에 맞춘다 (늦게 들어오면 바로 시작)
+    this.countdown = this.game.settings.raid ? Math.max(0, -this.raid.raidTime()) : COUNTDOWN_SECONDS;
     this.idleSeconds = 0;
     this.lastRevolutions = this.pedalInput.pedal.revolutions;
     this.sceneTime = 0;
@@ -210,8 +349,11 @@ const App = {
         if (this.lastRecordId) updateGame(this.lastRecordId, { rating: Number(button.dataset.rating) });
       };
     });
-    $('#btn-again').onclick = () => this.startCountdown();
-    $('#btn-next').onclick = () => this.openLogin();
+    $('#btn-again').onclick = () => (this.isRaidMode() ? this.openLobby() : this.startCountdown());
+    $('#btn-next').onclick = () => {
+      this.leaveRaid();
+      this.openLogin();
+    };
   },
 
   renderResult(record, previousBest) {
@@ -219,8 +361,16 @@ const App = {
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
     const isRace = Array.isArray(record.distanceTrace);
-    $('#result-score').textContent = record.score.toLocaleString('ko-KR') + (isRace ? ' m' : '');
+    const isRaid = record.variantId === 'v6';
+    $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace ? ' m' : '');
     if (isRace) $('#result-reason').textContent = `${record.place}위 / ${record.fieldSize}명 · 크래시 ${record.crashes}번 · 블록 점수 ${record.puzzleScore.toLocaleString('ko-KR')}`;
+    if (isRaid) {
+      const team = record.teamSize > 1 ? ` · ${record.teamSize}명이 함께` : '';
+      $('#result-reason').textContent = record.raidResult === 'won' ? `토벌 성공!${team}`
+        : record.raidResult === 'lost' ? `보스가 체력 ${record.bossHpLeft}%를 남기고 도망쳤어요${team}`
+          : record.endReason === 'time' ? '레이드 결과를 받지 못했어요 (연결 끊김)' : '중간에 그만했어요';
+    }
+    $('#standings-block').classList.toggle('hidden', isRaid);
     $('#result-best').classList.toggle('new-best', record.score > previousBest);
     $('#result-best').textContent = record.score > previousBest && previousBest > 0 ? '새 최고 기록!'
       : previousBest > 0 ? `내 최고 기록 ${previousBest.toLocaleString('ko-KR')}` : '첫 기록!';
@@ -229,7 +379,8 @@ const App = {
     $('#result-detail').innerHTML = [
       ['줄', record.lines], ['시간', `${minutes}:${String(seconds).padStart(2, '0')}`],
       ['평균 페달 속도', record.averageRpm], ['목표 속도 유지', `${Math.round(record.shareAtTarget * 100)}%`],
-    ].map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('');
+    ].concat(isRaid ? [['팀원 도움', `${record.heals}번`], ['도움 받음', `${record.helped}번`], ['보호막 깨기', record.pips], ['쓰러짐', record.downs]] : [])
+      .map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('');
     const standings = classStandings(record.variantId, record.grade);
     $('#standings-title').textContent = `이번 주 ${gradeLabel(record.grade)} 반 순위`;
     const rows = standings.slice(0, 6);
@@ -279,6 +430,10 @@ const App = {
         this.saveAndRenderSettings();
       };
     }
+    $('#set-raidRelay').onchange = (event) => {
+      this.settings.raidRelay = event.target.value.trim();
+      this.saveAndRenderSettings();
+    };
     $('#set-showSimulator').onchange = (event) => {
       this.settings.showSimulator = event.target.checked;
       this.saveAndRenderSettings();
@@ -318,6 +473,8 @@ const App = {
       $(`#set-${field}`).value = this.settings[field];
     }
     $('#set-showSimulator').checked = this.settings.showSimulator;
+    $('#set-raidRelay').value = this.settings.raidRelay;
+    $('#set-raidRelay').placeholder = relayUrlFor('') || 'wss://...';
     $('#record-count').textContent = `저장된 판 ${loadGames().length}개`;
   },
 
@@ -381,6 +538,7 @@ const App = {
     const skip = actions.confirm || this.tapped;
     this.tapped = false;
     this.updateSimulatorPanel(rpm);
+    this.tickRaid();
 
     if (this.state === 'intro') {
       this.sceneTime += deltaSeconds;
@@ -405,10 +563,22 @@ const App = {
       // 페달이 멈춰서 쉰 경우: 다시 밟으면 이어서
       if (this.pauseReason === 'idle' && rpm > this.game.targetRpm * 0.4) this.setPaused(false);
       if (this.pauseReason === 'link' && this.pedalInput.connected) this.setPaused(false);
+      // 레이드는 쉬는 동안에도 흘러간다: 끝나면 판을 끝낸다
+      if (this.game.variant.idle) {
+        this.game.variant.idle();
+        if (this.game.over) this.finishGame();
+      }
     } else if (this.state === 'title' && actions.confirm) {
       this.openLogin();
     } else if (this.state === 'result' && actions.confirm) {
-      this.startCountdown();
+      if (this.isRaidMode()) this.openLobby();
+      else this.startCountdown();
+    } else if (this.state === 'lobby') {
+      this.lobbyTimer -= deltaSeconds;
+      if (this.lobbyTimer <= 0) {
+        this.lobbyTimer = 0.25;
+        this.renderLobby();
+      }
     }
 
     this.renderer.advance(deltaSeconds, rpm);
@@ -432,6 +602,7 @@ const App = {
       if (this.pedalInput.link.wantLink && this.pedalInput.link.state !== 'ready') this.setPaused(true, 'link');
       return;
     }
+    if (this.game.settings.raid) return; // 레이드는 팀이 기다려 주지 않는다: 안 밟으면 피해만 없다
     this.idleSeconds = rpm < 3 ? this.idleSeconds + deltaSeconds : 0;
     if (this.settings.autoPauseSeconds > 0 && this.idleSeconds >= this.settings.autoPauseSeconds) this.setPaused(true, 'idle');
   },
