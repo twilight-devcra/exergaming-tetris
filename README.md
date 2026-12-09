@@ -65,6 +65,17 @@ One tablet creates a room and gets a 4-digit code. The others type the code to j
 - **Down:** topping out doesn't eliminate anyone. The bottom 10 rows clear and the rider rests for 5 s, which goes faster the harder the team pedals.
 - The finish scene and result screen show what the team did together (riders, help given) alongside each rider's own damage. There's no damage ranking between riders.
 
+**On screen** (`js/raid/raid-scene.js`): the raid is shown in pictures, not text.
+- **The boss** is a giant built from blocks, standing above the left panel. It sheds blocks as its HP drops and flinches when hits land. The HP bar above it doesn't shake: it eases toward the real value, with a white trail showing recent damage.
+- **Attacks:** the boss raises a fist that glows red, with a shrinking ring for the time left and one small junk block per row coming. The bottom of your board shows the incoming rows hatched in red with `+N`. On impact, junk blocks fly from the fist into your board, and the rows appear when they land.
+- **Targeted attacks** put a reticle on the target's board or team card.
+- **Damage:** your cleared rows fly to the boss as block bolts (more and bigger for bigger clears), and pedaling sends a stream of sparks. Teammates' damage flies from their team cards.
+- **Charge-up:** the boss holds a growing red orb. Everyone's pedal sparks fly into it, a green ring around it fills with the team meter, and it bursts when the ring is full.
+- **Shield:** a bubble split into segments. Each broken segment keeps a dot in the breaker's color, and a small picture next to it shows a row being cleared.
+- **Help:** a green `+` flies between the boards involved.
+- **Down:** your board dims under a revive ring, and green arrows rise while the team pedals.
+- **Team cards:** each rider has a wheel that spins at their pedaling speed (and stops when they're down) and a small column showing their stack height.
+
 **Network.** The tablets don't connect to each other directly. They go through a small **relay** that only forwards messages within a room (`relay/relay.js`, no dependencies, about 230 lines). `node server.js` runs the relay on the same port as the game, so local play needs nothing extra. Run three browser windows on `http://localhost:5173` to try it. Use separate windows rather than tabs: hidden tabs keep the boss running but don't draw.
 
 - The host broadcasts the full boss state twice a second, and new events (attacks, help, phase changes, end) immediately. Teammates send their state and any events the host hasn't acknowledged 4 times a second. Events carry sequence numbers, so a dropped connection loses nothing and counts nothing twice. The game keeps running locally while the connection is down.
@@ -81,7 +92,7 @@ One tablet creates a room and gets a 4-digit code. The others type the code to j
 - `js/renderer.js`, `js/draw.js` — canvas drawing in an esports-HUD style (modeled on what Korean elementary and middle schoolers play: Brawl Stars, Roblox, Valorant): a dark base, chamfered panels, one neon accent per state, flat beveled blocks, Korean HUD labels (점수, 다음, 페달 속도; English only for the Enter key and units like m). Line clears show a slanted 한 줄–네 줄 callout (T-스핀 두 줄 etc. in the T piece's purple) with points and any 백투백 / 콤보 bonus, plus a feed line per bonus, at the top of the left feed (never over the board). A feed on the left logs clears, combos, junk rows, level-ups, boost or slowdown, and beating the personal best. The player card tracks progress toward that personal best. The perspective floor grid moves with pedaling. All art is drawn in code with this game's own color palette.
 - Fonts are Chakra Petch (numbers and Latin letters) and Noto Sans KR from Google Fonts. Offline, the page falls back to system fonts.
 - `js/storage.js` — settings and game log in localStorage, weekly class standings, CSV export.
-- `js/raid/` — V6: `boss.js` (the boss rules, run by the host; all state is one JSON object), `session.js` (relay connection, host/teammate roles, acknowledgements, host takeover, offline practice).
+- `js/raid/` — V6: `boss.js` (the boss rules, run by the host; all state is one JSON object), `raid-scene.js` (everything drawn during a raid), `session.js` (relay connection, host/teammate roles, acknowledgements, host takeover, offline practice).
 - `relay/relay.js` — the raid relay (WebSocket, rooms, host takeover). `server.js` attaches it.
 - `tools/simulate.mjs` — headless smoke test: a simple bot (`tools/bot.mjs`) plays every variant at several cadences (`node tools/simulate.mjs`).
 - `tools/raid-test.mjs` — raid network test (see **Boss raid**).
