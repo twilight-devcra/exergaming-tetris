@@ -7,8 +7,10 @@
 //   보호막 = 선체를 감싼 막 (레이저가 막에 막혀 튄다).
 // - 블록 공급: 공장 레일 대신 오른쪽 차원문에서 블록이 만들어져 견인 광선을 타고 투입구로 떠 온다 (규칙은 V3c 그대로).
 // - 배경: 별이 위에서 아래로 흐른다. 페달을 빨리 밟을수록 빨라지고, 목표를 넘으면 가까운 별이 길게 늘어난다.
+import { validBoard } from '../bot-player.js';
 import { THEME, withAlpha, shade } from '../../draw.js';
-import { RAID } from '../boss.js';
+import { RAID, ROW_ATTACKS } from '../boss.js';
+import { HAZARD_COLORS } from '../hazards.js';
 import { SceneTiming } from '../raid-scene.js';
 import { PieceSupply } from '../../variants/v3-supply.js';
 import { ConveyorSupply, pieceShape } from '../../variants/v3c-conveyor.js';
@@ -187,7 +189,13 @@ export class SpaceHud extends RaidHud {
       context.beginPath();
       context.arc(muzzle.x, muzzle.y, radius * 1.3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
       context.stroke();
-      for (let row = 0; row < attack.rows; row++) painter.block(muzzle.x - radius * 2.2 - row * unit * 0.45, muzzle.y - unit * 0.2, unit * 0.4, '#56616e');
+      // 무엇이 오는지: 방해 줄 = 작은 블록, 고장 = 번개, 폭탄 = 폭탄, 운석 = 돌
+      if (ROW_ATTACKS.includes(attack.kind)) {
+        for (let row = 0; row < attack.rows; row++) painter.block(muzzle.x - radius * 2.2 - row * unit * 0.45, muzzle.y - unit * 0.2, unit * 0.4, '#56616e');
+      } else {
+        const count = attack.kind === 'jam' ? 1 : Math.min(5, attack.count || 1);
+        for (let i = 0; i < count; i++) this.drawHazardIcon(painter, attack.kind, muzzle.x - radius * 2.4 - i * unit * 0.7, muzzle.y, unit * 0.3);
+      }
     }
     if (kick > 0) {
       context.fillStyle = withAlpha('#ffffff', kick);
@@ -598,25 +606,42 @@ export class SpaceHud extends RaidHud {
       context.lineTo(rect.x + rect.width, rect.y + row * mini + 0.5);
       context.stroke();
     }
-    // 쌓인 블록: 아래는 방해 줄(구멍 하나), 위는 팀원 색. 맨 윗줄은 들쭉날쭉
-    const seed = hashOf(state.id);
-    const stack = clamp(Math.round(state.stack), 0, 20);
-    const junk = clamp(Math.round(state.junk), 0, stack);
+    // 쌓인 블록: 팀원 보드 그대로 (방해 줄은 회색, 나머지는 팀원 색). 보드를 못 받았으면 높이만으로 그린다
     const blockColor = shade(state.color, -0.35);
-    for (let level = 0; level < stack; level++) {
-      const y = rect.y + rect.height - (level + 1) * mini;
-      const isJunk = level < junk;
-      const hole = (seed + level * 3) % 10;
-      for (let column = 0; column < 10; column++) {
-        if (isJunk && column === hole) continue;
-        if (!isJunk && level === stack - 1 && !ragged(seed + level, column)) continue;
-        painter.block(rect.x + column * mini, y, mini, isJunk ? JUNK_COLOR : blockColor);
+    if (validBoard(state.board)) {
+      for (let i = 0; i < state.board.length; i++) {
+        const cell = state.board[i];
+        if (cell === '.') continue;
+        const x = rect.x + (i % 10) * mini;
+        const y = rect.y + Math.floor(i / 10) * mini;
+        if (cell === 'B') {
+          // 폭탄 칸: 어두운 칸에 깜빡이는 붉은 점
+          painter.block(x, y, mini, '#4a2c2c');
+          context.fillStyle = Math.sin(painter.time * 12 + i) > 0 ? '#ff3b2f' : '#6a1a14';
+          context.beginPath();
+          context.arc(x + mini / 2, y + mini / 2, mini * 0.28, 0, Math.PI * 2);
+          context.fill();
+        } else painter.block(x, y, mini, cell === 'G' ? JUNK_COLOR : blockColor);
+      }
+    } else {
+      const seed = hashOf(state.id);
+      const stack = clamp(Math.round(state.stack), 0, 20);
+      const junk = clamp(Math.round(state.junk), 0, stack);
+      for (let level = 0; level < stack; level++) {
+        const y = rect.y + rect.height - (level + 1) * mini;
+        const isJunk = level < junk;
+        const hole = (seed + level * 3) % 10;
+        for (let column = 0; column < 10; column++) {
+          if (isJunk && column === hole) continue;
+          if (!isJunk && level === stack - 1 && !ragged(seed + level, column)) continue;
+          painter.block(rect.x + column * mini, y, mini, isJunk ? JUNK_COLOR : blockColor);
+        }
       }
     }
     // 올라올 줄 (모두 공격 / 이 팀원을 노림 / 충전 실패 대비)
     const attack = view.attack;
     let rows = 0;
-    if (attack && !state.downed && (attack.kind === 'all' || attack.target === state.id)) rows = attack.rows;
+    if (attack && !state.downed && ROW_ATTACKS.includes(attack.kind) && (attack.kind === 'all' || attack.target === state.id)) rows = attack.rows;
     else if (view.charge && !state.downed) rows = RAID.CHARGE_FAIL_ROWS;
     if (rows) {
       const urgency = attack ? 1 - clamp((attack.at - this.variant.raidTime) / RAID.WARN_SECONDS, 0, 1) : 0.15;
@@ -668,6 +693,54 @@ export class SpaceHud extends RaidHud {
   }
 
   // ---------- 블록 공급: 차원문 → 견인 광선 → 투입구 ----------
+  // 공격 아이콘 (주포 옆 예고)
+  drawHazardIcon(painter, kind, x, y, r) {
+    const context = painter.context;
+    context.save();
+    context.translate(x, y);
+    context.shadowColor = HAZARD_COLORS[kind];
+    context.shadowBlur = r * 1.5;
+    if (kind === 'jam') {
+      context.fillStyle = HAZARD_COLORS.jam;
+      context.beginPath();
+      context.moveTo(r * 0.3, -r * 1.3);
+      context.lineTo(-r * 0.6, r * 0.15);
+      context.lineTo(0, r * 0.15);
+      context.lineTo(-r * 0.3, r * 1.3);
+      context.lineTo(r * 0.6, -r * 0.15);
+      context.lineTo(0, -r * 0.15);
+      context.closePath();
+      context.fill();
+    } else if (kind === 'bomb') {
+      context.fillStyle = '#1a1d24';
+      context.strokeStyle = HAZARD_COLORS.bomb;
+      context.lineWidth = 1.5;
+      context.beginPath();
+      context.arc(0, r * 0.15, r * 0.85, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+      context.fillStyle = HAZARD_COLORS.bomb;
+      context.beginPath();
+      context.arc(r * 0.55, -r * 0.75, r * 0.25, 0, Math.PI * 2);
+      context.fill();
+    } else {
+      context.fillStyle = '#7a5a46';
+      context.strokeStyle = HAZARD_COLORS.meteor;
+      context.lineWidth = 1.5;
+      context.beginPath();
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const rr = r * (0.8 + 0.25 * Math.sin(k * 2.7));
+        if (k === 0) context.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else context.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      context.closePath();
+      context.fill();
+      context.stroke();
+    }
+    context.restore();
+  }
+
   drawSupply(painter, strip, board) {
     const { context, unit } = painter;
     const variant = this.variant;
@@ -748,8 +821,48 @@ export class SpaceHud extends RaidHud {
       context.arc(portalX, mid, radius, 0, Math.PI * 2);
       context.fill();
     }
+    this.scene.anchors.portal = { x: portalX, y: mid };
+    // 고장: 차원문이 멎고 번개가 튄다. 파란 고리 = 고친 만큼 (페달)
+    const hazards = variant.hazards;
+    if (hazards.jammed) {
+      context.fillStyle = 'rgba(8,12,20,0.75)';
+      context.beginPath();
+      context.arc(portalX, mid, radius, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = HAZARD_COLORS.jam;
+      context.shadowColor = HAZARD_COLORS.jam;
+      context.shadowBlur = unit * 0.5;
+      context.lineWidth = 1.5;
+      for (let k = 0; k < 4; k++) {
+        if (Math.sin(painter.time * 23 + k * 7) < 0.2) continue;
+        const a = (k / 4) * Math.PI * 2 + painter.time * 1.3;
+        context.beginPath();
+        let px = portalX + Math.cos(a) * radius * 0.2;
+        let py = mid + Math.sin(a) * radius * 0.2;
+        context.moveTo(px, py);
+        for (let j = 1; j <= 4; j++) {
+          const d = radius * (0.2 + j * 0.28);
+          px = portalX + Math.cos(a + (Math.random() - 0.5) * 0.6) * d;
+          py = mid + Math.sin(a + (Math.random() - 0.5) * 0.6) * d;
+          context.lineTo(px, py);
+        }
+        context.stroke();
+      }
+      const fixed = 1 - hazards.jam / Math.max(0.001, hazards.jamTotal);
+      context.lineWidth = Math.max(4, unit * 0.22);
+      context.strokeStyle = 'rgba(255,255,255,0.12)';
+      context.beginPath();
+      context.arc(portalX, mid, radius + unit * 0.35, 0, Math.PI * 2);
+      context.stroke();
+      context.strokeStyle = HAZARD_COLORS.jam;
+      context.beginPath();
+      context.arc(portalX, mid, radius + unit * 0.35, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * fixed);
+      context.stroke();
+      context.shadowBlur = 0;
+      this.drawHazardIcon(painter, 'jam', portalX, mid, unit * 0.55);
+    }
     const buildType = engine.queue[variant.stock];
-    if (buildType && !full) {
+    if (buildType && !full && !hazards.jammed) {
       const last = variant.hangers[variant.hangers.length - 1];
       const clearance = last ? clamp((ConveyorSupply.FACTORY_X - last.x) / 2.5, 0, 1) : 1;
       if (clearance > 0) variant.drawPiece(painter, buildType, portalX, mid, pieceCell * 0.8, variant.progress, true, clearance);

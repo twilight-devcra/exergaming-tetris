@@ -5,7 +5,7 @@ import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
-import { RAID } from './raid/boss.js';
+import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
   GRADE_BANDS, bandOf, gradeLabel, loadSettings, saveSettings, saveGame, updateGame, loadGames, clearGames,
   personalBest, classStandings, gamesCsv,
@@ -20,6 +20,22 @@ const RAID_ERRORS = {
   'room-full': '방이 가득 찼어요.',
   connect: '중계 서버에 연결하지 못했어요. 주소와 인터넷 연결을 확인해 주세요.',
 };
+
+// 숫자 칸 앞에 같은 범위의 슬라이더를 붙인다. 끄는 동안 숫자가 따라가고, 놓으면 숫자 칸의 change 로 저장된다
+function attachSlider(input) {
+  const range = document.createElement('input');
+  range.type = 'range';
+  for (const name of ['min', 'max', 'step']) range[name] = input[name];
+  input.before(range);
+  range.addEventListener('input', () => { input.value = range.value; });
+  range.addEventListener('change', (event) => {
+    event.stopPropagation(); // 묶음 리스너는 숫자 칸의 change 만 받는다
+    input.value = range.value;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  input.syncSlider = () => { range.value = input.value; };
+  input.addEventListener('input', () => input.syncSlider());
+}
 
 const App = {
   settings: loadSettings(),
@@ -198,7 +214,7 @@ const App = {
 
   newRaid() {
     this.leaveRaid();
-    this.raid = new RaidSession({ url: relayUrlFor(this.settings.raidRelay), member: { label: this.playerText(), grade: this.player.grade } });
+    this.raid = new RaidSession({ url: relayUrlFor(this.settings.raidRelay), member: { label: this.playerText(), grade: this.player.grade }, tuning: this.settings.raidTuning, difficulty: this.settings.raidDifficulty });
     this.raidRound = null;
     return this.raid;
   },
@@ -246,6 +262,12 @@ const App = {
     $('#host-controls').classList.toggle('hidden', !raid.isHost);
     $('#room-wait').classList.toggle('hidden', raid.isHost);
     $('#btn-raid-start').disabled = running;
+    const level = raid.view?.difficulty ?? 3;
+    $('#room-difficulty').textContent = `${level} · ${difficultyName(level)}`;
+    $('#btn-diff-down').classList.toggle('hidden', !raid.isHost);
+    $('#btn-diff-up').classList.toggle('hidden', !raid.isHost);
+    $('#btn-diff-down').disabled = running || level <= DIFFICULTY_MIN;
+    $('#btn-diff-up').disabled = running || level >= DIFFICULTY_MAX;
     $('#btn-bot-add').disabled = running;
     $('#btn-bot-remove').disabled = running || !members.some((member) => member.bot);
     $('#room-wait').textContent = running ? '레이드가 진행 중이에요. 곧 합류해요!' : '방장이 출발하면 다 같이 시작해요.';
@@ -406,9 +428,10 @@ const App = {
     }
     const bandRows = $('#band-rows');
     for (const band of GRADE_BANDS) {
-      const row = document.createElement('tr');
-      row.innerHTML = `<td>${band.label}</td>`
-        + `<td><input type="number" min="20" max="120" step="1" data-band="${band.id}" data-field="targetRpm"></td>`;
+      const row = document.createElement('label');
+      row.className = 'slider-row';
+      row.innerHTML = `<span class="slider-name">${band.label}</span>`
+        + `<input type="number" min="20" max="120" step="1" data-band="${band.id}" data-field="targetRpm"><span class="slider-unit">RPM</span>`;
       bandRows.append(row);
     }
     bandRows.addEventListener('change', (event) => {
@@ -427,6 +450,57 @@ const App = {
     }
     $('#set-raidRelay').onchange = (event) => {
       this.settings.raidRelay = event.target.value.trim();
+      this.saveAndRenderSettings();
+    };
+    // 레이드 보스 값: 묶음마다 하위 메뉴 하나, 값마다 슬라이더 + 숫자. 기본값과 다르면 표시. 방장 태블릿의 값으로 판이 돈다
+    const tuningGrid = $('#raid-tuning');
+    const subtabs = $('#raid-subtabs');
+    let page = null;
+    for (const field of RAID_TUNING) {
+      if (field.group) {
+        const sub = `tune-${tuningGrid.children.length + 1}`; // 묶음 차례 (1부터)
+        const button = document.createElement('button');
+        button.dataset.sub = sub;
+        button.textContent = field.group;
+        subtabs.append(button);
+        page = document.createElement('div');
+        page.className = 'raid-sub slider-list';
+        page.dataset.sub = sub;
+        tuningGrid.append(page);
+        continue;
+      }
+      const label = document.createElement('label');
+      label.className = 'slider-row';
+      label.innerHTML = `<span class="slider-name">${field.label}</span>`
+        + `<input type="number" min="${field.min}" max="${field.max}" step="${field.step}" data-tune="${tuningId(field)}">`
+        + `<span class="slider-unit tune-default"></span>`;
+      page.append(label);
+    }
+    // 메뉴: 위 탭 → 레이드 안에서 하위 탭
+    $('#settings-tabs').onclick = (event) => { if (event.target.dataset.tab) this.showSettingsTab(event.target.dataset.tab); };
+    subtabs.onclick = (event) => { if (event.target.dataset.sub) this.showRaidSub(event.target.dataset.sub); };
+    // 숫자 칸마다 슬라이더를 붙인다 (끌면 숫자가 따라가고, 놓으면 저장)
+    document.querySelectorAll('#screen-settings input[type="number"]').forEach((input) => attachSlider(input));
+    tuningGrid.addEventListener('change', (event) => {
+      const id = event.target.dataset.tune;
+      if (!id) return;
+      const value = event.target.value === '' ? NaN : Number(event.target.value);
+      const next = { ...this.settings.raidTuning };
+      if (Number.isFinite(value)) next[id] = value;
+      else delete next[id];
+      this.settings.raidTuning = cleanManual(next, this.settings.raidDifficulty);
+      this.saveAndRenderSettings();
+    });
+    $('#set-raidDifficulty').onchange = (event) => {
+      const value = Math.round(Number(event.target.value));
+      if (Number.isFinite(value)) this.settings.raidDifficulty = Math.max(DIFFICULTY_MIN, Math.min(DIFFICULTY_MAX, value));
+      this.settings.raidTuning = cleanManual(this.settings.raidTuning, this.settings.raidDifficulty);
+      this.saveAndRenderSettings();
+    };
+    $('#btn-diff-down').onclick = () => { this.raid?.setDifficulty((this.raid.view?.difficulty ?? 3) - 1); this.rememberDifficulty(); };
+    $('#btn-diff-up').onclick = () => { this.raid?.setDifficulty((this.raid.view?.difficulty ?? 3) + 1); this.rememberDifficulty(); };
+    $('#btn-tuning-reset').onclick = () => {
+      this.settings.raidTuning = {};
       this.saveAndRenderSettings();
     };
     $('#set-showSimulator').onchange = (event) => {
@@ -449,9 +523,34 @@ const App = {
     $('#btn-settings-close').onclick = () => this.show('title');
   },
 
+  // 대기실에서 고른 난이도를 다음 방의 처음 값으로 (방장만)
+  rememberDifficulty() {
+    const level = this.raid?.view?.difficulty;
+    if (this.raid?.isHost && level) {
+      this.settings.raidDifficulty = level;
+      saveSettings(this.settings);
+    }
+    this.renderLobby();
+  },
+
   openSettings() {
     this.renderSettings();
+    this.showSettingsTab(this.settingsTab || 'mode');
     this.show('settings');
+  },
+
+  showSettingsTab(tab) {
+    this.settingsTab = tab;
+    document.querySelectorAll('#settings-tabs button').forEach((button) => button.classList.toggle('selected', button.dataset.tab === tab));
+    document.querySelectorAll('.settings-page').forEach((page) => page.classList.toggle('hidden', page.dataset.page !== tab));
+    if (tab === 'raid') this.showRaidSub(this.raidSub || 'difficulty');
+  },
+
+  showRaidSub(sub) {
+    this.raidSub = sub;
+    document.querySelectorAll('#raid-subtabs button').forEach((button) => button.classList.toggle('selected', button.dataset.sub === sub));
+    document.querySelectorAll('.raid-sub').forEach((page) => page.classList.toggle('hidden', page.dataset.sub !== sub));
+    $('#tuning-foot').classList.toggle('hidden', sub === 'connection');
   },
 
   saveAndRenderSettings() {
@@ -463,12 +562,43 @@ const App = {
   renderSettings() {
     document.querySelectorAll('.variant-option').forEach((button) =>
       button.classList.toggle('selected', button.dataset.id === this.settings.variantId));
-    document.querySelectorAll('#band-rows input').forEach((input) => (input.value = this.settings.bands[input.dataset.band][input.dataset.field]));
+    document.querySelectorAll('#band-rows input[type="number"]').forEach((input) => (input.value = this.settings.bands[input.dataset.band][input.dataset.field]));
     for (const field of ['revolutionsPerPiece', 'autoPauseSeconds']) {
       $(`#set-${field}`).value = this.settings[field];
     }
     $('#set-showSimulator').checked = this.settings.showSimulator;
     $('#set-raidRelay').value = this.settings.raidRelay;
+    // 보스 값: 고른 난이도의 값 + 손댄 값 (노란색)
+    const level = this.settings.raidDifficulty;
+    $('#set-raidDifficulty').value = level;
+    $('#difficulty-name').textContent = difficultyName(level);
+    const tuning = cleanManual(this.settings.raidTuning, level);
+    for (const field of RAID_TUNING) {
+      if (!field.key) continue;
+      const input = document.querySelector(`[data-tune="${tuningId(field)}"]`);
+      const changed = tuningId(field) in tuning;
+      const base = levelValue(field, level);
+      input.value = changed ? tuning[tuningId(field)] : base;
+      input.closest('label').classList.toggle('changed', changed);
+      input.closest('label').querySelector('.tune-default').textContent = `난이도 ${level}: ${base}`;
+    }
+    $('#tuning-summary').textContent = Object.keys(tuning).length ? `난이도 ${level}에서 ${Object.keys(tuning).length}개 바꿈` : `난이도 ${level} 그대로`;
+    // 난이도 미리 보기: 몇 가지 중요한 값
+    const pick = (key, index) => levelValue(RAID_TUNING.find((field) => field.key === key && field.index === index), level);
+    const on = (key) => (pick(key) ? '' : ' (안 씀)');
+    $('#difficulty-preview').innerHTML = [
+      ['공격 간격', `${pick('ATTACK_SECONDS', 0)} / ${pick('ATTACK_SECONDS', 1)} / ${pick('ATTACK_SECONDS', 2)}초`],
+      ['모두에게 줄', `${pick('ALL_ROWS', 0)} / ${pick('ALL_ROWS', 1)} / ${pick('ALL_ROWS', 2)}`],
+      ['고장', `${pick('JAM_REVOLUTIONS')}바퀴${on('ATTACK_JAM')}`],
+      ['폭탄', `${pick('BOMB_COUNT')}개 · ${pick('BOMB_SECONDS')}초${on('ATTACK_BOMB')}`],
+      ['운석', `${pick('METEOR_COUNT')}개 · ${pick('METEOR_FALL_SECONDS')}초`],
+      ['한 명에게 몰아서', `${pick('TARGET_ROWS')}줄`],
+      ['기절 · 보호막 피해', `${pick('STUN_SECONDS')}초 · ×${pick('SHIELD_LEAK')}`],
+    ].map(([name, value]) => `<div><span>${name}</span><strong>${value}</strong></div>`).join('');
+    document.querySelectorAll('#screen-settings input[type="number"]').forEach((input) => input.syncSlider?.());
+    // 바꾼 값이 있는 하위 메뉴에 점
+    document.querySelectorAll('#raid-subtabs button').forEach((button) => button.classList.toggle('changed',
+      !!document.querySelector(`.raid-sub[data-sub="${button.dataset.sub}"] .slider-row.changed`)));
     $('#set-raidRelay').placeholder = relayUrlFor('') || 'wss://...';
     $('#record-count').textContent = `저장된 판 ${loadGames().length}개`;
   },

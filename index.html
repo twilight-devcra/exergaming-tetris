@@ -71,6 +71,12 @@
           <span id="room-link" class="room-link"></span>
         </div>
         <ul id="room-members" class="room-members"></ul>
+        <div class="room-difficulty">
+          <span class="step-label">난이도</span>
+          <button id="btn-diff-down" class="small">−</button>
+          <span id="room-difficulty" class="difficulty-value"></span>
+          <button id="btn-diff-up" class="small">+</button>
+        </div>
         <div id="host-controls" class="row">
           <button id="btn-bot-add" class="small">시뮬레이션 팀원 +</button>
           <button id="btn-bot-remove" class="small">시뮬레이션 팀원 −</button>
@@ -125,25 +131,51 @@
   <section id="screen-settings" class="screen hidden">
     <div class="card settings-card">
       <h2>설정 <small class="quiet">시험용 · 설치 버전에서는 PIN으로 잠글 예정</small></h2>
-      <h3>게임 방식</h3>
-      <div id="variant-options" class="variant-options"></div>
-      <h3>학년별 목표</h3>
-      <table class="band-table">
-        <thead><tr><th>학년</th><th>목표 RPM</th></tr></thead>
-        <tbody id="band-rows"></tbody>
-      </table>
-      <h3>진행</h3>
-      <div class="settings-grid">
-        <label>블록 하나에 필요한 바퀴 <input type="number" id="set-revolutionsPerPiece" min="0.5" max="10" step="0.5"></label>
-        <label>안 밟으면 자동 멈춤 (초, 0 = 끔) <input type="number" id="set-autoPauseSeconds" min="0" max="60" step="1"></label>
-        <label class="check"><input type="checkbox" id="set-showSimulator"> PC 페달 시뮬레이터 보이기</label>
-        <label class="wide">레이드 중계 주소 (비우면 이 페이지를 연 서버) <input type="text" id="set-raidRelay" placeholder="wss://..." spellcheck="false"></label>
+      <nav class="settings-tabs" id="settings-tabs">
+        <button data-tab="mode">게임 방식</button>
+        <button data-tab="pedal">페달</button>
+        <button data-tab="raid">레이드</button>
+        <button data-tab="records">기록</button>
+      </nav>
+      <div class="settings-page" data-page="mode">
+        <div id="variant-options" class="variant-options"></div>
       </div>
-      <h3>기록</h3>
-      <div class="row">
-        <button id="btn-export" class="small">CSV 내보내기</button>
-        <button id="btn-clear" class="small danger">기록 모두 지우기</button>
-        <span id="record-count" class="quiet"></span>
+      <div class="settings-page" data-page="pedal">
+        <h3>학년별 목표 RPM</h3>
+        <div id="band-rows" class="slider-list"></div>
+        <h3>진행</h3>
+        <div class="slider-list">
+          <label class="slider-row"><span class="slider-name">블록 하나에 필요한 바퀴</span><input type="number" id="set-revolutionsPerPiece" min="0.5" max="10" step="0.5"><span class="slider-unit">바퀴</span></label>
+          <label class="slider-row"><span class="slider-name">안 밟으면 자동 멈춤 (0 = 끔)</span><input type="number" id="set-autoPauseSeconds" min="0" max="60" step="1"><span class="slider-unit">초</span></label>
+          <label class="check"><input type="checkbox" id="set-showSimulator"> PC 페달 시뮬레이터 보이기</label>
+        </div>
+      </div>
+      <div class="settings-page" data-page="raid">
+        <nav class="settings-subtabs" id="raid-subtabs"><button data-sub="difficulty">난이도</button><button data-sub="connection">연결</button></nav>
+        <div class="raid-sub" data-sub="difficulty">
+          <div class="slider-list">
+            <label class="slider-row"><span class="slider-name">처음 난이도 (방장이 대기실에서 바꿀 수 있어요)</span><input type="number" id="set-raidDifficulty" min="1" max="15" step="1"><span class="slider-unit" id="difficulty-name"></span></label>
+          </div>
+          <p class="quiet tune-note">3 = 지금 기본값. 보스 체력은 어느 난이도나 같고, 난이도는 그 피해를 내기 어렵게 만듭니다: 낮으면 공격이 드물고 약하며 고장·폭탄이 빠지고, 높으면 공격이 잦고 세며 기절은 짧고 보호막은 단단합니다.
+            아래 하위 메뉴의 값은 고른 난이도의 값이고, 손댄 값만 그 위에 얹혀요 (노란색).</p>
+          <div id="difficulty-preview" class="difficulty-preview"></div>
+        </div>
+        <div class="raid-sub" data-sub="connection">
+          <label class="text-row">중계 주소 (비우면 이 페이지를 연 서버) <input type="text" id="set-raidRelay" placeholder="wss://..." spellcheck="false"></label>
+        </div>
+        <div id="raid-tuning"></div>
+        <div class="tuning-foot" id="tuning-foot">
+          <span class="quiet tune-note">방을 만든 태블릿(방장)의 값으로 판이 돕니다. 판을 시작할 때 정해져 모든 태블릿에 함께 갑니다.</span>
+          <span class="tune-summary" id="tuning-summary"></span>
+          <button id="btn-tuning-reset" class="small">손댄 값 지우기 (난이도 값으로)</button>
+        </div>
+      </div>
+      <div class="settings-page" data-page="records">
+        <div class="row">
+          <button id="btn-export" class="small">CSV 내보내기</button>
+          <button id="btn-clear" class="small danger">기록 모두 지우기</button>
+          <span id="record-count" class="quiet"></span>
+        </div>
       </div>
       <div class="row end"><button id="btn-settings-close" class="primary">닫기</button></div>
     </div>

@@ -5,10 +5,12 @@
 // 꼭대기까지 쌓으면 끝나지 않고 쓰러짐: 아래 줄을 덜어내고 잠깐 쉰다. 팀이 페달을 밟을수록 빨리 일어난다.
 // 화면: 설명 글·알림 피드 없이 그림과 짧은 외침만 (js/raid/hud/space.js). 날아가는 것들은 js/raid/raid-scene.js.
 // 연결: main 이 settings.raid 에 RaidSession(js/raid/session.js)을 넣어 준다.
+import { encodeBoard } from '../raid/bot-player.js';
 import { clamp } from './base.js';
 import { ConveyorSupply } from './v3c-conveyor.js';
 import { BOARD_WIDTH, BOARD_HEIGHT } from '../engine.js';
-import { RAID, clearDamage } from '../raid/boss.js';
+import { RAID, ROW_ATTACKS, clearDamage } from '../raid/boss.js';
+import { Hazards, HAZARD_COLORS } from '../raid/hazards.js';
 import { RaidScene } from '../raid/raid-scene.js';
 import { SpaceHud } from '../raid/hud/space.js';
 
@@ -27,6 +29,8 @@ export class RaidVariant extends ConveyorSupply {
     this.result = null;         // 'won' | 'lost'
     this.endInfo = null;
     this.round = this.view?.round;
+    this.hazards = new Hazards();     // 고장·폭탄 칸·운석 (js/raid/hazards.js)
+    this.defused = 0;
     this.scene = new RaidScene(this); // 날아가는 것들 (js/raid/raid-scene.js)
     this.hud = new SpaceHud(this);     // 화면 (js/raid/hud/space.js)
   }
@@ -67,8 +71,14 @@ export class RaidVariant extends ConveyorSupply {
   teammates() { return this.session.memberList().filter((member) => member.id !== this.me); }
 
   update(deltaSeconds) {
-    super.update(deltaSeconds);
+    // 고장: 밟은 바퀴는 먼저 고치는 데 쓴다 (그동안 블록이 안 만들어지고 컨베이어도 선다)
     const game = this.game;
+    const revolutions = game.revolutionsDelta;
+    game.revolutionsDelta = this.hazards.pedal(revolutions);
+    super.update(deltaSeconds);
+    game.revolutionsDelta = revolutions;
+    if (!game.engine.over && this.down <= 0 && this.view?.status === 'running') this.hazards.tick(game.engine, deltaSeconds, RAID.BOMB_ROWS);
+    this.takeHazardEvents();
     if (game.engine.over) return;
     // 쓰러짐: 팀원이 페달을 밟을수록 빨리 일어난다
     if (this.down > 0) {
@@ -77,15 +87,26 @@ export class RaidVariant extends ConveyorSupply {
     }
     for (const entry of this.session.takeLog()) this.onRaid(entry);
     this.checkEnded();
-    this.session.report({ ratio: game.rpm / game.targetRpm, stack: this.stackHeight(), junk: this.junkRows(), downed: this.down > 0 });
+    this.session.report({ ratio: game.rpm / game.targetRpm, stack: this.stackHeight(), junk: this.junkRows(), downed: this.down > 0, board: encodeBoard(game.engine.grid) });
     this.scene.update(deltaSeconds);
   }
+
+  takeHazardEvents() {
+    for (const event of this.hazards.events) {
+      this.scene.hazardEvent(event);
+      this.hud.reactHazard(event);
+    }
+    this.hazards.events = [];
+  }
+
+  // 고장이면 블록이 들어오지 않는다
+  takePiece() { return this.hazards.jammed ? false : super.takePiece(); }
 
   // 일시정지 중 (main 이 부른다): 보스 소식만 받는다. 공격은 맞지 않고, 레이드가 끝났으면 판을 끝낸다
   idle() {
     for (const entry of this.session.takeLog()) if (entry.type === 'end') this.onRaid(entry);
     this.checkEnded();
-    this.session.report({ ratio: 0, stack: this.stackHeight(), junk: this.junkRows(), downed: this.down > 0 });
+    this.session.report({ ratio: 0, stack: this.stackHeight(), junk: this.junkRows(), downed: this.down > 0, board: encodeBoard(this.game.engine.grid) });
   }
 
   // 보스 소식: 규칙에 닿는 것(공격, 도움, 끝)을 처리하고, 화면은 외침(hud.react)으로
@@ -98,6 +119,12 @@ export class RaidVariant extends ConveyorSupply {
         if (this.raidTime - entry.t > RaidVariant.STALE_ATTACK_SECONDS) break;
         // 주포가 쏘면 방해 블록이 날아오고, 내 보드에 닿을 때 방해 줄이 생긴다
         this.scene.throwFist();
+        if (!ROW_ATTACKS.includes(entry.kind)) {
+          // 고장·폭탄·운석: 모두에게 (쓰러져 있으면 맞지 않는다)
+          if (this.down <= 0) this.hitHazard(entry);
+          for (const member of this.teammates()) this.scene.launch({ kind: 'spark', from: 'fist', to: `member:${member.id}`, duration: RaidVariant.JUNK_FLIGHT_SECONDS, arc: 0.2, color: HAZARD_COLORS[entry.kind] });
+          break;
+        }
         if ((entry.kind === 'all' || mine) && this.down <= 0) {
           this.scene.launch({ kind: 'junk', from: 'fist', to: 'board-bottom', count: entry.rows * 3, duration: RaidVariant.JUNK_FLIGHT_SECONDS, arc: 0.35,
             onArrive: () => { if (!engine.over && this.down <= 0) engine.addGarbage(entry.rows); } });
@@ -139,17 +166,42 @@ export class RaidVariant extends ConveyorSupply {
     this.hud.react(entry);
   }
 
+  // 고장·폭탄·운석 공격을 맞는다: 주포에서 날아와 닿을 때
+  hitHazard(entry) {
+    const engine = this.game.engine;
+    if (entry.kind === 'meteor') {
+      this.hazards.addMeteors(engine, RAID.METEOR_COUNT, RAID.METEOR_FALL_SECONDS); // 운석은 하늘에서 바로 떨어지기 시작한다
+      return;
+    }
+    const to = entry.kind === 'jam' ? 'portal' : 'board-top';
+    this.scene.launch({ kind: 'spark', from: 'fist', to, duration: RaidVariant.JUNK_FLIGHT_SECONDS, arc: 0.3, size: 1.6, color: HAZARD_COLORS[entry.kind],
+      onArrive: () => {
+        if (engine.over || this.down > 0) return;
+        if (entry.kind === 'jam') this.hazards.jamFor(RAID.JAM_REVOLUTIONS, RAID.JAM_MAX_SECONDS);
+        else if (entry.kind === 'bomb') this.hazards.addBombs(engine, RAID.BOMB_COUNT, RAID.BOMB_SECONDS);
+        this.takeHazardEvents();
+      } });
+  }
+
   onEvent(event) {
     super.onEvent(event);
     const engine = this.game.engine;
     if (event.type === 'clear' || event.type === 'tspin') {
       const lines = event.type === 'clear' ? event.count : 0;
-      this.session.push({ type: 'clear', lines, points: event.points, t: Math.round(this.raidTime * 100) / 100 });
-      const amount = clearDamage(event.points) * this.multiplier();
+      const t = Math.round(this.raidTime * 100) / 100;
+      this.session.push({ type: 'clear', lines, points: event.points, t });
+      // 줄을 지우면 떨어지는 운석을 쏘고, 폭탄 줄이면 해체 (보너스 피해)
+      const defused = lines ? this.hazards.afterClear(engine, lines) : 0;
+      if (defused) {
+        this.session.push({ type: 'defuse', count: defused, t });
+        this.defused += defused;
+      }
+      this.takeHazardEvents();
+      const amount = (clearDamage(event.points) + RAID.BOMB_BONUS * defused) * this.multiplier();
       const running = this.view?.status === 'running' && this.raidTime >= 0;
       if (running) this.damage += amount; // 방장도 레이드 중에만 센다
       // 지운 줄이 모선을 때리는 공격이 된다 (모이기 → 발사 → 착탄, js/raid/raid-scene.js)
-      if (running) this.scene.fireClear(event, amount);
+      if (running) this.scene.fireClear(defused ? { ...event, bombs: defused } : event, amount);
       if (event.type === 'clear') this.hud.reactClear(event);
     } else if (event.type === 'over' && ['blocked', 'lockout', 'garbage'].includes(event.reason)) {
       // 쓰러짐: 끝내지 않고 아래 줄을 덜어낸 뒤 잠깐 쉰다
@@ -158,10 +210,11 @@ export class RaidVariant extends ConveyorSupply {
       engine.piece = null;
       engine.holdUsed = false;
       const empty = () => Array.from({ length: BOARD_WIDTH }, () => null);
-      engine.grid = [...Array.from({ length: RaidVariant.DOWN_ROWS }, empty), ...engine.grid.slice(0, BOARD_HEIGHT - RaidVariant.DOWN_ROWS)];
+      engine.grid = [...Array.from({ length: RAID.DOWN_ROWS }, empty), ...engine.grid.slice(0, BOARD_HEIGHT - RAID.DOWN_ROWS)];
       engine.combo = -1;
       engine.backToBack = false;
-      this.down = RaidVariant.DOWN_SECONDS;
+      this.hazards.reset(engine);
+      this.down = RAID.DOWN_SECONDS;
       this.downs++;
     }
   }
@@ -172,6 +225,7 @@ export class RaidVariant extends ConveyorSupply {
   incomingIn() {
     const attack = this.view?.attack;
     if (!attack || (attack.kind === 'target' && attack.target !== this.me)) return null;
+    if (!ROW_ATTACKS.includes(attack.kind) && this.down > 0) return null;
     return Math.max(0, attack.at - this.raidTime);
   }
 
@@ -197,6 +251,8 @@ export class RaidVariant extends ConveyorSupply {
       helped: this.helped,
       pips: me?.pips ?? 0,
       downs: this.downs,
+      defused: this.defused,
+      difficulty: view?.difficulty ?? null,
       raidRoom: this.session.room || 'offline',
     };
   }
@@ -221,10 +277,8 @@ export class RaidVariant extends ConveyorSupply {
 RaidVariant.id = 'v6e';                   // 예전 기록과 맞추려고 V6e 번호를 그대로 쓴다
 RaidVariant.raid = true;                  // 레이드 대기실을 거친다 (main)
 RaidVariant.title = '레이드 (협동)';
-RaidVariant.howTo = ['여럿이 함께 모선을 쓰러뜨려요. 모두의 보드가 우주선이 되어, 페달로 엔진을 돌리고 레이저를 쏴요.', '모선은 방해 줄로 공격해요. 두 줄 이상 지우면 팀원의 방해 줄을 치워 줘요.'];
+RaidVariant.howTo = ['여럿이 함께 모선을 쓰러뜨려요. 페달로 블록을 만들고, 줄을 지워 모선을 쏴요.', '모선은 방해 줄로 공격해요. 두 줄 이상 지우면 팀원의 방해 줄을 치워 줘요.'];
 RaidVariant.JUNK_FLIGHT_SECONDS = 0.45;   // 방해 블록이 주포에서 보드까지 날아가는 시간
-RaidVariant.DOWN_ROWS = 10;               // 쓰러지면 덜어내는 아래 줄
-RaidVariant.DOWN_SECONDS = 5;
 RaidVariant.REVIVE_ASSIST = 0.6;          // 팀 평균 페달이 목표면 이만큼 빨리 일어난다
 RaidVariant.STALE_ATTACK_SECONDS = 3;     // 이보다 오래된 공격 소식은 무시
 RaidVariant.END_GRACE_SECONDS = 15;

@@ -4,7 +4,7 @@
 //   그래서 잠깐 끊겨도 피해가 사라지거나 두 번 들어가지 않는다.
 // - 방장이 끊기면 중계 서버가 다른 사람을 방장으로 정하고, 그 태블릿이 마지막 스냅샷에서 보스를 이어서 돌린다.
 // - 혼자 연습(offline): 중계 없이 이 태블릿이 방장. 시뮬레이션 팀원(봇)과 할 수 있다.
-import { RaidBoss } from './boss.js';
+import { RaidBoss, applyTuning } from './boss.js';
 
 const SNAPSHOT_SECONDS = 0.5;
 const REPORT_SECONDS = 0.25;
@@ -23,7 +23,11 @@ export function relayUrlFor(setting) {
 export class RaidSession {
   // member: { label, grade }
   // clock: 레이드 시각을 어림할 때 쓰는 시계 (ms). 시험(tools/raid-test.mjs)은 10배 빠른 가짜 시계를 넣는다
-  constructor({ url = '', member, clock = now }) {
+  // tuning: 방장이 되면 판을 시작할 때 난이도 위에 얹는 보스 값 (설정 settings.raidTuning)
+  // difficulty: 방을 만들면 처음 난이도 (설정 settings.raidDifficulty). 방장이 대기실에서 바꾼다
+  constructor({ url = '', member, clock = now, tuning = {}, difficulty = undefined }) {
+    this.tuning = tuning;
+    this.difficulty = difficulty;
     this.clock = clock;
     this.url = url;
     this.me = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -66,6 +70,7 @@ export class RaidSession {
     this.status = 'in-room';
     this.room = null;
     this.boss = new RaidBoss();
+    if (this.difficulty !== undefined) this.boss.setDifficulty(this.difficulty);
     this.boss.addMember(this.me, this.info);
     this.view = this.boss.state;
     this.lastLogId = this.boss.state.nextLogId - 1;
@@ -160,7 +165,9 @@ export class RaidSession {
     this.relayMembers = members;
     if (this.isHost && !this.boss) {
       // 방장이 됐다: 방을 만들었거나, 이전 방장이 끊겨 넘겨받았다 (마지막 스냅샷에서 이어서)
-      this.boss = new RaidBoss(this.view && !this.offline ? this.view : null);
+      const fresh = !(this.view && !this.offline);
+      this.boss = new RaidBoss(fresh ? null : this.view);
+      if (fresh && this.difficulty !== undefined) this.boss.setDifficulty(this.difficulty); // 방을 만들었다 (넘겨받았으면 그 방 난이도 그대로)
       this.boss.state.nextLogId += 100; // 이전 방장이 마지막에 보낸 소식과 번호가 겹치지 않게
       this.boss.addMember(this.me, this.info);
       // 아직 전하지 못한 내 피해는 직접 넣는다. 이전 방장이 받았어도 내가 가진 스냅샷에 아직 없던 것까지
@@ -186,6 +193,7 @@ export class RaidSession {
       if (data.type === 'snap' && data.state) {
         this.view = data.state;
         this.viewAt = this.clock();
+        applyTuning(data.state.tune);
         this.takeEntries(data.state.log || []);
         // 보낼 것 = 이 방장이 아직 세지 않은 내 이벤트. 방장이 바뀌어 새 방장이 이전 방장보다 덜 받았으면
         // 이미 확인받았던 이벤트도 기록(history)에서 다시 꺼내 보낸다 (방장은 같은 번호를 두 번 세지 않는다)
@@ -250,7 +258,13 @@ export class RaidSession {
   }
 
   // ---------- 방장 조작 ----------
-  start() { if (this.boss && this.boss.state.status !== 'running') { this.boss.start(); this.broadcastSnapshot(); } }
+  setDifficulty(level) {
+    if (!this.boss || this.boss.state.status === 'running') return;
+    this.boss.setDifficulty(level);
+    this.difficulty = this.boss.state.difficulty;
+    this.broadcastSnapshot();
+  }
+  start() { if (this.boss && this.boss.state.status !== 'running') { this.boss.start(this.tuning); this.broadcastSnapshot(); } }
   toLobby() { if (this.boss) { this.boss.toLobby(); this.broadcastSnapshot(); } }
   addBot() { if (this.boss && this.boss.state.status !== 'running') this.boss.addBot(); }
   removeBot() { if (this.boss) this.boss.removeBot(); }
@@ -262,6 +276,7 @@ export class RaidSession {
   // 매 프레임 (게임 화면이 아니어도: 방장이 쉬는 중에도 보스는 돌아간다)
   update(deltaSeconds) {
     if (this.status !== 'in-room') return;
+    applyTuning(this.view?.tune); // 방장이 정한 보스 값 (바뀌었을 때만 다시 맞춘다)
     if (this.boss) {
       const fresh = this.freshReport();
       if (fresh) this.boss.report(this.me, fresh);

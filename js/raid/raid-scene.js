@@ -6,9 +6,12 @@
 // - 충전 공격: 붉은 구슬이 커지고, 둘레 초록 고리(팀 페달)가 차면 터진다.
 // - 보호막: 모선을 감싼 막을 칸으로 나눈다. 칸마다 누군가 줄을 지우면 깨진다 (깬 사람 색 점이 남는다).
 // - 도움: 초록 + 가 보드와 보드 사이를 날아간다.
+// - 고장·폭탄 칸·운석 (js/raid/hazards.js): 색 불덩이가 날아오고, 폭탄은 칸 위에 시간 고리, 운석은 하늘에서 떨어진다.
 // 시각: 날아가는 것은 게임 시각(game.elapsed, 일시정지 중 멈춤), 숨쉬기 같은 움직임은 그림 시각(painter.time).
 import { THEME, withAlpha } from '../draw.js';
-import { RAID } from './boss.js';
+import { RAID, ROW_ATTACKS } from './boss.js';
+import { BOMB, meteorRow } from './hazards.js';
+import { HIDDEN_ROWS } from '../engine.js';
 
 export const MEMBER_COLORS = ['#22e5ff', '#ff5cd6', '#ffb020', '#b8ff3d', '#a66bff', '#ff8a3d', '#5ee6b0', '#3d7bff', '#ff7a7a', '#e8e8e8'];
 
@@ -50,6 +53,7 @@ export class RaidScene {
     this.lastDamage = {};  // 팀원 피해 (늘어나면 그 보드에서 쏜다)
     this.lastDrawTime = null;
     this.lastPips = 0;
+    this.blasts = [];      // 내 보드 위 폭발 (폭탄 터짐, 운석 맞힘·떨어짐) { column, row | progress, at, color, size }
     this.wheelAngles = {};   // 팀원마다 페달만큼 도는 각도 (wheelAngle)
     this.wheelTimes = {};
   }
@@ -112,6 +116,27 @@ export class RaidScene {
     }
   }
 
+  // ---------- 고장·폭탄·운석 (js/raid/hazards.js 의 events) ----------
+  hazardEvent(event) {
+    const now = this.now;
+    const shake = (amount) => this.variant.game.engine.events.push({ type: 'shake', amount });
+    if (event.type === 'explode') {
+      for (const [column, row] of event.cells) this.blasts.push({ column, row, at: now, color: '#ff7a2f', size: 2.4 });
+      shake(0.35);
+    } else if (event.type === 'bomb') {
+      for (const [column, row] of event.cells) this.blasts.push({ column, row, at: now, color: '#ff5a3c', size: 1.2 });
+    } else if (event.type === 'meteor-shot') {
+      this.blasts.push({ column: event.column, progress: event.progress, at: now, color: '#ffd23d', size: 1.6 });
+    } else if (event.type === 'meteor-blocked') {
+      this.blasts.push({ column: event.column, row: event.row, at: now, color: '#ffd23d', size: 1.6 });
+    } else if (event.type === 'meteor-land') {
+      this.blasts.push({ column: event.column, row: event.row, at: now, color: '#ffb347', size: 1.4 });
+      shake(0.12);
+    } else if (event.type === 'jam') {
+      shake(0.15);
+    }
+  }
+
   // ---------- 줄 지우기 공격 ----------
   // 배율 (기절 ×2 = 'stun', 보호막 = 'shield')
   boostNow() {
@@ -126,7 +151,7 @@ export class RaidScene {
   fireClear(event, amount) {
     const lines = event.type === 'clear' ? event.count : 0;
     const mega = lines >= 4 || (event.spin === 'full' && lines >= 1) || (event.backToBack && lines >= 1);
-    const tier = mega ? 4 : Math.max(1, lines);
+    const tier = mega ? 4 : Math.max(1, Math.min(4, lines + (event.bombs ? 1 : 0))); // 폭탄을 해체하면 한 단계 크게
     const rows = (event.rows || []).map((row) => clamp((row - 2) / 20, 0, 1));
     this.addShot({ source: 'me', tier, amount, combo: event.combo || 0, rows, gather: SceneTiming.GATHER });
   }
@@ -424,6 +449,21 @@ export class RaidScene {
           painter.block(-size / 2, -size / 2, size, JUNK_COLOR);
           context.restore();
         }
+      } else if (effect.kind === 'spark') {
+        // 고장·폭탄·운석 공격이 날아간다: 색 불덩이 + 꼬리
+        for (let i = 0; i < 5; i++) {
+          const point = at(clamp(eased - i * 0.04, 0, 1));
+          const r = unit * 0.3 * effect.size * (1 - i * 0.16);
+          context.globalAlpha = 1 - i * 0.18;
+          context.fillStyle = i ? effect.color : '#ffffff';
+          context.shadowColor = effect.color;
+          context.shadowBlur = unit * 0.8;
+          context.beginPath();
+          context.arc(point.x, point.y, r, 0, Math.PI * 2);
+          context.fill();
+        }
+        context.globalAlpha = 1;
+        context.shadowBlur = 0;
       } else if (effect.kind === 'heal') {
         const point = at(eased);
         const s = unit * 0.32 * (1 + 0.2 * Math.sin(p * 20));
@@ -446,7 +486,7 @@ export class RaidScene {
     const t = variant.raidTime;
     const time = painter.time;
     const attack = view.attack;
-    const mine = attack && (attack.kind === 'all' || attack.target === variant.me);
+    const mine = attack && ROW_ATTACKS.includes(attack.kind) && (attack.kind === 'all' || attack.target === variant.me);
     // 올라올 줄 미리 보기: 아래쪽 빗금 띠 (가까울수록 빨리 깜빡)
     let rows = 0;
     let urgency = 0;
@@ -508,7 +548,7 @@ export class RaidScene {
       context.fillRect(board.x, board.y, board.width, board.height);
       const cx = board.x + board.width / 2;
       const cy = board.y + board.height * 0.42;
-      const progress = 1 - variant.down / variant.constructor.DOWN_SECONDS;
+      const progress = 1 - variant.down / RAID.DOWN_SECONDS;
       context.lineWidth = unit * 0.35;
       context.strokeStyle = 'rgba(255,255,255,0.12)';
       context.beginPath();
@@ -534,6 +574,130 @@ export class RaidScene {
         }
         context.globalAlpha = 1;
       }
+    }
+    this.drawHazards(painter, board); // 빗금·어둡게 위에 (폭탄·운석은 늘 보여야 한다)
+  }
+
+  // 폭탄 칸, 떨어지는 운석, 폭발
+  drawHazards(painter, board) {
+    const { context, unit } = painter;
+    const hazards = this.variant.hazards;
+    const engine = this.variant.game.engine;
+    const time = painter.time;
+    const cellX = (column) => board.x + (column + 0.5) * unit;
+    const cellY = (row) => board.y + (row - HIDDEN_ROWS + 0.5) * unit;
+    // 폭탄: 둥근 폭탄 + 깜빡이는 불 + 남은 시간 고리 (끝이 가까울수록 빨리)
+    if (hazards.bombLeft !== null) {
+      const left = clamp(hazards.bombLeft / hazards.bombTotal, 0, 1);
+      const blink = Math.sin(time * (6 + (1 - left) * 30)) > 0;
+      engine.grid.forEach((cells, row) => cells.forEach((cell, column) => {
+        if (cell !== BOMB || row < HIDDEN_ROWS) return;
+        const x = cellX(column);
+        const y = cellY(row);
+        const r = unit * 0.3;
+        const halo = context.createRadialGradient(x, y, 0, x, y, unit * 0.9);
+        halo.addColorStop(0, withAlpha('#ff3b2f', blink ? 0.45 : 0.2));
+        halo.addColorStop(1, withAlpha('#ff3b2f', 0));
+        // 칸 바탕을 붉게 (방해 칸과 헷갈리지 않게)
+        context.fillStyle = blink ? '#c0301f' : '#7a1d16';
+        context.fillRect(x - unit / 2 + 1, y - unit / 2 + 1, unit - 2, unit - 2);
+        context.fillStyle = halo;
+        context.fillRect(x - unit, y - unit, unit * 2, unit * 2);
+        context.fillStyle = '#1a1d24';
+        context.beginPath();
+        context.arc(x, y + unit * 0.04, r, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = 'rgba(255,255,255,0.25)';
+        context.beginPath();
+        context.arc(x - r * 0.35, y - r * 0.3, r * 0.28, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = blink ? '#ff3b2f' : '#6a1a14';
+        context.shadowColor = '#ff3b2f';
+        context.shadowBlur = blink ? unit * 0.6 : 0;
+        context.beginPath();
+        context.arc(x, y + unit * 0.04, r * 0.42, 0, Math.PI * 2);
+        context.fill();
+        context.shadowBlur = 0;
+        context.strokeStyle = left < 0.3 ? '#ff3b2f' : '#ffb020';
+        context.lineWidth = Math.max(2, unit * 0.09);
+        context.beginPath();
+        context.arc(x, y + unit * 0.04, r + unit * 0.08, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left);
+        context.stroke();
+      }));
+    }
+    // 운석: 그 칸에 붉은 띠 (닿을 자리까지), 하늘에서 불꼬리를 달고 떨어진다
+    for (const meteor of hazards.meteors) {
+      const p = clamp(1 - meteor.left / meteor.total, 0, 1);
+      // 멈출 자리 (쌓인 블록 한 칸 위). 너무 높아 타 버릴 운석은 맨 위에서 사라진다
+      const stop = meteorRow(engine.grid, meteor.column);
+      const landY = board.y + ((stop ?? HIDDEN_ROWS) - HIDDEN_ROWS + 0.5) * unit;
+      const x = cellX(meteor.column);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 10 + meteor.column);
+      context.fillStyle = withAlpha(THEME.danger, 0.08 + 0.14 * p * pulse);
+      context.fillRect(x - unit * 0.5, board.y, unit, Math.max(0, landY + unit * 0.5 - board.y));
+      context.fillStyle = withAlpha(THEME.danger, 0.5 + 0.5 * pulse);
+      context.fillRect(x - unit * 0.5, landY + unit * 0.5 - 2, unit, 3);
+      const startY = board.y - unit * 7;
+      const y = startY + (landY - startY) * p * p;
+      const r = unit * (0.42 + 0.1 * p);
+      const trail = context.createLinearGradient(x, y - unit * 3, x, y);
+      trail.addColorStop(0, 'rgba(255,120,40,0)');
+      trail.addColorStop(1, 'rgba(255,200,90,0.85)');
+      context.fillStyle = trail;
+      context.beginPath();
+      context.moveTo(x - r * 0.8, y);
+      context.lineTo(x, y - unit * 3);
+      context.lineTo(x + r * 0.8, y);
+      context.fill();
+      context.save();
+      context.translate(x, y);
+      context.rotate(time * 3 + meteor.column);
+      context.fillStyle = '#7a5a46';
+      context.strokeStyle = '#ffb347';
+      context.lineWidth = 1.5;
+      context.shadowColor = '#ff8a3d';
+      context.shadowBlur = unit * 0.7;
+      context.beginPath();
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const rr = r * (0.8 + 0.25 * Math.sin(k * 2.7 + meteor.column));
+        if (k === 0) context.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else context.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      context.closePath();
+      context.fill();
+      context.stroke();
+      context.restore();
+      context.shadowBlur = 0;
+    }
+    // 폭발: 빛 + 퍼지는 고리
+    const now = this.now;
+    this.blasts = this.blasts.filter((blast) => now - blast.at < 0.6);
+    for (const blast of this.blasts) {
+      const age = (now - blast.at) / 0.6;
+      const x = cellX(blast.column);
+      let y;
+      if (blast.row !== undefined) y = cellY(blast.row);
+      else {
+        const startY = board.y - unit * 7;
+        const stop = meteorRow(engine.grid, blast.column);
+        const landY = board.y + ((stop ?? HIDDEN_ROWS) - HIDDEN_ROWS + 0.5) * unit;
+        y = startY + (landY - startY) * blast.progress * blast.progress;
+      }
+      const r = unit * blast.size * (0.4 + age);
+      const glow = context.createRadialGradient(x, y, 0, x, y, r);
+      glow.addColorStop(0, withAlpha('#ffffff', 0.9 * (1 - age)));
+      glow.addColorStop(0.4, withAlpha(blast.color, 0.7 * (1 - age)));
+      glow.addColorStop(1, withAlpha(blast.color, 0));
+      context.fillStyle = glow;
+      context.beginPath();
+      context.arc(x, y, r, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = withAlpha(blast.color, 1 - age);
+      context.lineWidth = Math.max(2, unit * 0.12 * (1 - age));
+      context.beginPath();
+      context.arc(x, y, r * 1.1, 0, Math.PI * 2);
+      context.stroke();
     }
   }
 
@@ -567,6 +731,7 @@ export class RaidScene {
       ratio: isMe ? variant.game.rpm / variant.game.targetRpm : member.ratio || 0,
       stack: isMe ? variant.stackHeight() : member.stack || 0,
       junk: isMe ? variant.junkRows() : member.junk || 0,
+      board: isMe ? null : member.board || null, // 팀원 보드 글자 (bot-player.js encodeBoard)
       downed: isMe ? variant.down > 0 : !!member.downed,
       stale: !member.bot && !member.connected && !isMe,
       targeted: view?.attack?.kind === 'target' && view.attack.target === member.id,

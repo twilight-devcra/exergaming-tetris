@@ -12,6 +12,7 @@ export const PIECE_COLORS = {
   J: '#3d7bff', // 블루
   L: '#ff8a3d', // 오렌지
   G: '#3a4552', // 방해 줄
+  B: '#4a2c2c', // 폭탄 칸 (레이드: 위에 폭탄을 그린다)
 };
 
 export const THEME = {

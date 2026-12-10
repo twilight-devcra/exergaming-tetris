@@ -55,6 +55,19 @@ export class RaidHud {
     }
   }
 
+  // 고장·폭탄·운석 (js/raid/hazards.js 의 events)
+  reactHazard(event) {
+    switch (event.type) {
+      case 'jam': this.shout('고장! 밟아!', '#5cc8ff'); break;
+      case 'unjam': this.shout('고쳤다!', THEME.good, 0.7); break;
+      case 'bomb': this.shout('폭탄!', '#ff5a3c'); break;
+      case 'defuse': this.shout('해체!', THEME.good, 0.9); break;
+      case 'explode': this.shout('펑!', '#ff7a2f', 0.9); break;
+      case 'meteor': this.shout('운석!', '#ffb347'); break;
+      default: break;
+    }
+  }
+
   reactClear(event) {
     if (event.spin === 'full') this.shout('T-스핀!', PIECE_COLORS.T, 0.8);
     else if (event.count >= 4) this.shout('네 줄!', PIECE_COLORS.I, 0.8);
@@ -181,7 +194,7 @@ export class RaidHud {
       }
     }
     context.restore();
-    for (const mark of [0.66, 0.33]) {
+    for (const mark of [RAID.PHASE2_AT, RAID.PHASE3_AT]) {
       context.fillStyle = 'rgba(255,255,255,0.85)';
       context.fillRect(bar.x + bar.width * mark - 1, bar.y - 2, 2, bar.height + 4);
     }
