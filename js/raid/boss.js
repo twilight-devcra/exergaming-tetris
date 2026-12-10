@@ -1,7 +1,7 @@
 // 레이드 보스: 방장 태블릿이 돌리는 판정 (화면·네트워크와 무관). 모든 상태가 JSON 한 덩어리라
 // 그대로 다른 태블릿에 보내고(스냅샷), 방장이 바뀌면 받은 스냅샷에서 이어서 돌린다.
 //
-// 피해: 페달(목표 RPM 대비, 130% 까지) + 줄 지우기(점수 비례). 학년마다 목표가 달라도 목표만큼 밟으면 피해가 같다.
+// 피해: 줄 지우기만 (피해 = 줄 점수, 보너스 포함). 페달은 블록을 만들고(블록 공급), 충전 공격을 막고, 쓰러진 친구를 빨리 일으킨다.
 // 보스 행동 (방해 줄 = 공격):
 // - 공격: 몇 초마다 예고(WARN_SECONDS) 뒤 모두에게 방해 줄. 세 번에 한 번은 가장 여유 있는(가장 낮게 쌓은) 한 명에게 몰아서.
 // - 2단계(체력 66%): 충전 공격. 팀 평균 페달이 목표를 넘겨 게이지를 채우면 보스가 기절(피해 ×2), 못 채우면 모두 방해 줄.
@@ -13,10 +13,9 @@
 export const RAID = {
   SECONDS: 180,
   COUNTDOWN: 3,
-  PEDAL_DPS: 10,             // 목표 RPM 으로 밟으면 초당 피해
-  CADENCE_CAP: 1.3,
-  DAMAGE_PER_POINT: 0.05,    // 줄 점수 1점당 피해 (네 줄 800점 → 40)
-  EXPECTED_DPS: 10.5,        // 한 명이 보통 내는 초당 피해 (보스 체력을 정한다). 봇으로 맞춤: 목표 RPM 이면 끝 무렵 이긴다
+  CADENCE_CAP: 1.3,          // 팀 평균 페달(충전 공격)은 목표 RPM 의 이 배까지만 센다
+  DAMAGE_PER_POINT: 1,       // 줄 점수 1점당 피해 (네 줄 800점 → 800)
+  EXPECTED_DPS: 18,          // 한 명이 보통 내는 초당 피해 = 줄 점수 (보스 체력을 정한다). 3분에 약 3,200점: 아이들과 다시 맞출 것
   HP_FACTOR: 1.0,            // 보스 체력 = 인원마다 EXPECTED_DPS × 시간 × 이것
   FIRST_ATTACK: 15,
   ATTACK_SECONDS: [18, 14, 10], // 단계마다 공격 간격
@@ -38,7 +37,6 @@ export const RAID = {
 };
 
 export const BOSS_NAME = '고철 거인';
-export const pedalDamage = (units) => units * RAID.PEDAL_DPS; // units = 목표 RPM 으로 밟은 초 (130% 까지)
 export const clearDamage = (points) => points * RAID.DAMAGE_PER_POINT;
 
 const BOT_NAMES = ['번개바퀴', '체인왕', '페달요정', '구름라이더', '불꽃다리', '은하바이크', '바람돌이', '핸들장인', '스핀마스터', '코너킹'];
@@ -123,7 +121,7 @@ export class RaidBoss {
     member.seenAt = this.state.t;
   }
 
-  // 팀원 이벤트 (seq 로 중복을 거른다). { seq, type: 'pedal', units } | { seq, type: 'clear', lines, points }
+  // 팀원 이벤트 (seq 로 중복을 거른다). { seq, type: 'clear', lines, points }. 예전 태블릿이 보내는 'pedal' 은 무시한다
   apply(id, events) {
     const member = this.state.members[id];
     if (!member) return;
@@ -131,8 +129,9 @@ export class RaidBoss {
       if (!(event.seq > member.lastSeq)) continue;
       member.lastSeq = event.seq;
       if (this.state.status !== 'running' || this.state.t < 0) continue;
-      if (event.type === 'pedal') this.damage(member, pedalDamage(Math.max(0, Math.min(2, Number(event.units) || 0))));
-      else if (event.type === 'clear') this.onClear(member, Math.max(0, Math.min(4, event.lines | 0)), Math.max(0, Math.min(5000, Number(event.points) || 0)));
+      // t = 지운 때 (레이드 시각). 늦게 닿아도 (재연결, 방장 바뀜) 그때의 배율(기절·보호막)로 센다
+      const at = Number.isFinite(event.t) ? Math.max(this.state.t - 60, Math.min(this.state.t, event.t)) : this.state.t;
+      if (event.type === 'clear') this.onClear(member, Math.max(0, Math.min(4, event.lines | 0)), Math.max(0, Math.min(5000, Number(event.points) || 0)), at);
     }
   }
 
@@ -143,7 +142,7 @@ export class RaidBoss {
     for (const member of Object.values(members)) Object.assign(member, { damage: 0, heals: 0, pips: 0, downed: false, stack: 0, junk: 0, downTimer: 0, seenAt: -RAID.COUNTDOWN, absent: false });
     Object.assign(state, {
       status: 'running', round: state.round + 1, t: -RAID.COUNTDOWN, phase: 1, enraged: false,
-      nextAttackAt: RAID.FIRST_ATTACK, attackCount: 0, attack: null, charge: null, stunUntil: -1, shield: null, hpLeft: null,
+      nextAttackAt: RAID.FIRST_ATTACK, attackCount: 0, attack: null, charge: null, stunUntil: -1, shield: null, hpLeft: null, boosts: [],
     });
     state.maxHp = Math.max(1, state.order.length) * this.memberShare();
     state.hp = state.maxHp;
@@ -157,24 +156,33 @@ export class RaidBoss {
     this.log({ type: 'lobby' });
   }
 
-  multiplier() {
+  // 그 시각의 피해 배율: 기절 ×2 가 보호막보다 먼저. 지난 기절·보호막은 boosts 에 남아 있다
+  multiplier(t = this.state.t) {
     const state = this.state;
-    if (state.t < state.stunUntil) return RAID.STUN_MULTIPLIER;
-    if (state.shield) return RAID.SHIELD_LEAK;
+    const within = (kind) => (state.boosts || []).some((boost) => boost.kind === kind && t >= boost.from && t < boost.to);
+    if (within('stun') || (t < state.stunUntil && t >= state.stunUntil - RAID.STUN_SECONDS)) return RAID.STUN_MULTIPLIER;
+    if (within('shield') || (state.shield && t >= (state.shield.since ?? -Infinity))) return RAID.SHIELD_LEAK;
     return 1;
   }
 
-  damage(member, amount) {
+  endShield() {
+    const state = this.state;
+    state.boosts = [...(state.boosts || []), { kind: 'shield', from: state.shield.since ?? state.t, to: state.t }].slice(-10);
+    state.shield = null;
+  }
+
+  damage(member, amount, at = this.state.t) {
     const state = this.state;
     if (state.status !== 'running' || amount <= 0) return;
-    const dealt = Math.min(state.hp, amount * this.multiplier());
-    state.hp -= dealt;
+    // 마지막 한 방이 남은 체력보다 커도 그 사람 피해에는 다 센다 (네 줄로 끝냈으면 네 줄만큼)
+    const dealt = amount * this.multiplier(at);
+    state.hp = Math.max(0, state.hp - dealt);
     member.damage += dealt;
   }
 
-  onClear(member, lines, points) {
+  onClear(member, lines, points, at = this.state.t) {
     const state = this.state;
-    this.damage(member, clearDamage(points));
+    this.damage(member, clearDamage(points), at);
     if (lines <= 0) return;
     // 보호막: 서로 다른 사람이 한 칸씩
     const shield = state.shield;
@@ -183,7 +191,7 @@ export class RaidBoss {
       member.pips++;
       this.log({ type: 'pip', by: member.id, label: member.label, left: shield.need - shield.by.length });
       if (shield.by.length >= shield.need) {
-        state.shield = null;
+        this.endShield();
         this.log({ type: 'shield-down' });
       }
     }
@@ -235,7 +243,7 @@ export class RaidBoss {
     } else if (state.phase === 2 && fraction <= 0.33) {
       state.phase = 3;
       this.log({ type: 'phase', phase: 3 });
-      state.shield = { need: Math.max(1, Math.min(RAID.SHIELD_PIPS, active.length)), by: [], endsAt: state.t + RAID.SHIELD_MAX_SECONDS };
+      state.shield = { need: Math.max(1, Math.min(RAID.SHIELD_PIPS, active.length)), by: [], since: state.t, endsAt: state.t + RAID.SHIELD_MAX_SECONDS };
       this.log({ type: 'shield-up', need: state.shield.need });
     }
     if (!state.enraged && state.t >= RAID.ENRAGE_AT) {
@@ -249,6 +257,7 @@ export class RaidBoss {
       if (state.charge.meter >= 1) {
         state.charge = null;
         state.stunUntil = state.t + RAID.STUN_SECONDS;
+        state.boosts = [...(state.boosts || []), { kind: 'stun', from: state.t, to: state.stunUntil }].slice(-10);
         this.log({ type: 'charge-result', ok: true, stun: RAID.STUN_SECONDS });
       } else if (state.t >= state.charge.endsAt) {
         state.charge = null;
@@ -259,7 +268,7 @@ export class RaidBoss {
       state.nextAttackAt = Math.max(state.nextAttackAt, state.t + 5); // 충전 중에는 다른 공격을 쉰다
     }
     if (state.shield && state.t >= state.shield.endsAt) {
-      state.shield = null;
+      this.endShield();
       this.log({ type: 'shield-fade' });
     }
 
@@ -327,7 +336,7 @@ export class RaidBoss {
     }
   }
 
-  // 시뮬레이션 팀원: 사람처럼 페달 속도가 오르내리고, 가끔 줄을 지우고, 쌓이면 쓰러진다
+  // 시뮬레이션 팀원: 사람처럼 페달 속도가 오르내리고, 가끔 줄을 지우고 (평균 약 EXPECTED_DPS), 쌓이면 쓰러진다
   tickBot(bot, deltaSeconds) {
     const state = this.state;
     if (bot.downTimer > 0) {
@@ -339,13 +348,13 @@ export class RaidBoss {
     let target = bot.skill * (1 + 0.1 * Math.sin(state.t / 7 + bot.skill * 20));
     if (state.charge) target = Math.max(target, 1.1 + bot.skill * 0.1); // 충전 공격이면 힘껏
     bot.ratio += (target - bot.ratio) * Math.min(1, deltaSeconds * 1.5);
-    this.damage(bot, pedalDamage(Math.min(RAID.CADENCE_CAP, bot.ratio) * deltaSeconds));
-    bot.stack += 0.4 * deltaSeconds;
+    bot.stack += 0.15 * deltaSeconds;
     bot.clearTimer -= deltaSeconds;
     if (bot.clearTimer <= 0) {
-      bot.clearTimer = (3 + this.random() * 6) / bot.skill;
+      // 평균 13초에 한 번, 평균 약 235점 → 초당 약 18
+      bot.clearTimer = (8 + this.random() * 10) / bot.skill;
       const roll = this.random();
-      const lines = roll < 0.5 ? 1 : roll < 0.75 ? 2 : roll < 0.87 ? 3 : 4;
+      const lines = roll < 0.55 ? 1 : roll < 0.85 ? 2 : roll < 0.95 ? 3 : 4;
       bot.stack = Math.max(0, bot.stack - lines);
       bot.junk = Math.max(0, bot.junk - (lines >= 2 ? 1 : 0));
       this.onClear(bot, lines, [0, 100, 300, 500, 800][lines]);

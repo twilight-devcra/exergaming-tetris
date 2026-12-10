@@ -7,10 +7,13 @@ import { Bot } from './bot.mjs';
 import { Game } from '../js/game.js';
 import { RaidVariant } from '../js/variants/v6-raid.js';
 import { RaidSession } from '../js/raid/session.js';
+import { RAID } from '../js/raid/boss.js';
 
 const require = createRequire(import.meta.url);
 const { attachRelay } = require('../relay/relay.js');
 const SPEED = 10;
+// 게임 시계 (ms): 실제보다 SPEED 배 빠르게 간다. 팀원 태블릿이 레이드 시각을 어림할 때 이것을 쓴다
+let gameClock = 0;
 const TICK_MS = 50;
 const STEP = 0.05;
 
@@ -33,10 +36,10 @@ async function until(condition, label, seconds = 5, tick = () => {}) {
 }
 
 const tablets = ['방장', '팀원A', '팀원B'].map((label, index) => ({
-  label, session: new RaidSession({ url, member: { label, grade: 5 } }), game: null, bot: new Bot(0.5), alive: true, index,
+  label, session: new RaidSession({ url, member: { label, grade: 5 }, clock: () => gameClock }), game: null, bot: new Bot(0.5), alive: true, index,
 }));
 const [host, a, b] = tablets;
-const pumpLobby = () => tablets.forEach((tablet) => tablet.alive && tablet.session.update(TICK_MS / 1000));
+const pumpLobby = () => { gameClock += TICK_MS; tablets.forEach((tablet) => tablet.alive && tablet.session.update(TICK_MS / 1000)); };
 
 host.session.createRoom();
 await until(() => host.session.room, 'host gets a room', 5, pumpLobby);
@@ -65,8 +68,9 @@ let killedAt = null;
 let newHost = null;
 let attacksSeen = 0;
 const rpm = 66;
-const stepAll = () => {
-  for (let i = 0; i < SPEED; i++) {
+const stepAll = (speed = SPEED) => {
+  for (let i = 0; i < speed; i++) {
+    gameClock += STEP * 1000;
     for (const tablet of tablets) {
       if (!tablet.alive) continue;
       tablet.session.update(STEP);
@@ -89,8 +93,11 @@ check(ackA && ackA.damage > 0, `host counted teammate A's damage (${Math.round(a
 // 방장이 사라진다
 host.alive = false;
 host.session.leave();
+const seqAtKill = Object.fromEntries([a, b].map((tablet) => [tablet.label, tablet.session.seq]));
 killedAt = Date.now();
-await until(() => (newHost = [a, b].find((tablet) => tablet.session.isHost && tablet.session.boss)), 'a teammate takes over as host', 8, stepAll);
+// 넘겨받는 동안은 실제 빠르기로 (중계가 4초를 기다린다: 10배로 돌리면 게임 속 40초가 되어 버린다)
+await until(() => (newHost = [a, b].find((tablet) => tablet.session.isHost && tablet.session.boss)), 'a teammate takes over as host', 8, () => stepAll(1));
+const seqAtTakeover = Object.fromEntries([a, b].map((tablet) => [tablet.label, tablet.session.seq]));
 check(!!newHost, `${newHost?.label} took over ${((Date.now() - killedAt) / 1000).toFixed(1)}s after the host dropped`);
 if (newHost) {
   const t = newHost.session.boss.state.t;
@@ -104,7 +111,12 @@ for (const tablet of [a, b]) {
   check(['won', 'lost'].includes(summary.raidResult), `${tablet.label}: ${summary.raidResult}, boss ${summary.bossHpLeft}% left, damage ${summary.score} (local estimate ${Math.floor(tablet.game.variant.damage)}), heals ${summary.heals}, helped ${summary.helped}`);
   const counted = finalState.members[tablet.session.me]?.damage || 0;
   const local = tablet.game.variant.damage;
-  check(Math.abs(counted - local) / Math.max(1, local) < 0.1, `${tablet.label}: host's count matches the tablet's own within 10% (${Math.round(counted)} vs ${Math.round(local)})`);
+  // 방장이 바뀌는 동안 지운 줄은 새 방장이 이전 스냅샷부터 다시 돌린 시간에 들어가, 그때의 배율(기절·보호막)이
+  // 이 태블릿이 본 것과 다를 수 있다. 그 줄들의 점수만큼과, 끝 무렵 한 번(10% 또는 네 줄 800) 은 봐준다
+  const duringTakeover = tablet.session.history.filter((event) => event.seq > seqAtKill[tablet.label] && event.seq <= seqAtTakeover[tablet.label])
+    .reduce((sum, event) => sum + event.points * (RAID.STUN_MULTIPLIER - RAID.SHIELD_LEAK), 0);
+  const slack = Math.max(0.1 * local, 800) + duringTakeover;
+  check(Math.abs(counted - local) <= slack, `${tablet.label}: host's count matches the tablet's own within ${Math.round(slack)} (${Math.round(counted)} vs ${Math.round(local)})`);
 }
 check(finalState.status === 'won' || finalState.status === 'lost', `raid finished: ${finalState.status} at t=${finalState.t.toFixed(0)}`);
 

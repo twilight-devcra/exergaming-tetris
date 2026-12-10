@@ -1,7 +1,8 @@
 // 레이드에서 날아가는 것들과 보드 위 그림 (js/variants/v6-raid.js 가 갖고, js/raid/hud/space.js 가 그린다).
 // - 공격: 방해 블록이 주포에서 날아와 보드에 박힌다 (그때 방해 줄이 생긴다). 내 보드 아래에는 올라올 줄이 빗금으로 보인다.
-// - 내 피해: 지운 줄이 블록 화살로 모선에게 날아간다. 팀원이 크게 때리면(줄 지우기) 그 보드에서도 날아간다.
-//   페달은 화면이 레이저로 따로 그린다.
+// - 공격 = 줄 지우기 (shots): 모이기 → 발사 → 착탄. 클수록 탄이 많고 굵다 (네 줄·T-스핀·백투백은 거대 광선).
+//   착탄하면 잠깐 멈춤(hit-stop), 선체 번쩍·밀림, 화면 흔들림, 피해 숫자. 체력 막대는 착탄할 때 깎인다 (barHp).
+//   팀원의 줄 지우기는 그 사람 피해가 늘어난 만큼으로 알아채 그 보드에서 쏜다. 그림은 js/raid/hud/space.js.
 // - 충전 공격: 붉은 구슬이 커지고, 둘레 초록 고리(팀 페달)가 차면 터진다.
 // - 보호막: 모선을 감싼 막을 칸으로 나눈다. 칸마다 누군가 줄을 지우면 깨진다 (깬 사람 색 점이 남는다).
 // - 도움: 초록 + 가 보드와 보드 사이를 날아간다.
@@ -12,15 +13,32 @@ import { RAID } from './boss.js';
 export const MEMBER_COLORS = ['#22e5ff', '#ff5cd6', '#ffb020', '#b8ff3d', '#a66bff', '#ff8a3d', '#5ee6b0', '#3d7bff', '#ff7a7a', '#e8e8e8'];
 
 const JUNK_COLOR = '#56616e';
+// 줄 지우기 공격의 때 (게임 시각, 초)
+export const SceneTiming = {
+  GATHER: 0.16,   // 지운 줄의 빛이 포탑으로 모인다
+  CONVERGE: 0.16, // 거대 광선: 두 뿔의 빛이 뱃머리 앞 한 점으로
+  TRAVEL: 0.16,   // 탄이 모선까지
+  BEAM: 0.4,      // 거대 광선이 머무는 시간 (착탄부터)
+  AFTER: 0.7,     // 착탄 뒤 폭발 그림
+  MERGE: 1.0,     // 이 안에 또 맞으면 피해 숫자를 합친다
+};
+// 단계(1 한 줄 … 3 세 줄, 4 거대 광선)마다 내 탄의 색
+export const TIER_COLORS = [THEME.text, '#ffffff', '#7fe8ff', '#ffb020', '#ff5cd6'];
 const easeOut = (p) => 1 - (1 - Math.max(0, Math.min(1, p))) ** 3;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
 export class RaidScene {
   constructor(variant) {
     this.variant = variant;
-    this.effects = [];     // 날아가는 것 { kind, from, to, start, duration, color, size, count, onArrive, hit }
+    this.effects = [];     // 날아가는 것 (junk 방해 블록, heal 도움) { kind, from, to, start, duration, size, count, onArrive, hit }
     this.debris = [];      // 떨어지는 조각 (화면 좌표) { x, y, vx, vy, color, size, age, life }
-    this.numbers = [];     // 보스 옆 피해 숫자 { amount, at, big }
+    this.shots = [];       // 줄 지우기 공격 { source, tier, amount, boost, color, start, fireAt, hitAt, landed, rows, combo }
+    this.numbers = [];     // 피해 숫자 { source, amount, tier, boost, color, u, at, popAt }
+    this.barHp = null;     // 막대가 보이는 체력: 탄이 날아가는 동안은 그대로, 착탄할 때 깎인다
+    this.trailHoldUntil = -1;
+    this.hitStop = 0;      // 착탄 순간 모선·조각이 멈추는 시간 (그림 시각)
+    this.camShake = 0;     // 모선 쪽 흔들림 (그림 시각으로 줄어든다)
+    this.visualTime = 0;   // 멈춤을 뺀 그림 시각 (모선 숨쉬기 등)
     this.anchors = {};     // 이름 → { x, y } (그릴 때마다 새로)
     this.recoil = 0;
     this.flash = 0;
@@ -29,9 +47,7 @@ export class RaidScene {
     this.trailHp = null;   // 흰 꼬리 (방금 깎인 만큼)
     this.throwAt = -10;    // 주먹을 내려친 게임 시각
     this.orbBurst = null;  // { at, ok, x, y }
-    this.lastDamage = {};  // 팀원 피해 (크게 때리면 화살을 쏘려고)
-    this.pendingSpark = {};
-    this.sparkTimer = 0;
+    this.lastDamage = {};  // 팀원 피해 (늘어나면 그 보드에서 쏜다)
     this.lastDrawTime = null;
     this.lastPips = 0;
     this.wheelAngles = {};   // 팀원마다 페달만큼 도는 각도 (wheelAngle)
@@ -67,31 +83,96 @@ export class RaidScene {
     this.recoil = Math.max(0, this.recoil - deltaSeconds * 4);
     this.flash = Math.max(0, this.flash - deltaSeconds * 5);
     this.helpFlash = Math.max(0, this.helpFlash - deltaSeconds * 2);
-    this.numbers = this.numbers.filter((number) => now - number.at < 1.3);
+    this.numbers = this.numbers.filter((number) => now - number.popAt < 1.4);
 
     const view = this.view;
     if (!view) return;
-    // 체력 막대는 흔들지 않고 부드럽게 따라간다. 흰 꼬리가 천천히 뒤따른다
-    if (this.shownHp === null || view.hp > this.shownHp + view.maxHp * 0.05) this.shownHp = this.trailHp = view.hp;
-    this.shownHp += (view.hp - this.shownHp) * Math.min(1, deltaSeconds * 6);
-    this.trailHp = Math.max(this.shownHp, this.trailHp - view.maxHp * 0.08 * deltaSeconds);
+    // 착탄
+    for (const shot of this.shots) {
+      if (shot.landed || now < shot.hitAt) continue;
+      this.land(shot);
+    }
+    this.shots = this.shots.filter((shot) => now - shot.hitAt < SceneTiming.AFTER);
+    // 체력 막대: 탄이 날아가는 동안은 그대로 (착탄할 때 land 가 깎는다), 다 맞으면 실제 값으로 맞춘다
+    if (this.barHp === null || view.hp > this.barHp + view.maxHp * 0.05) this.barHp = this.shownHp = this.trailHp = view.hp;
+    if (!this.shots.some((shot) => !shot.landed)) this.barHp += (view.hp - this.barHp) * Math.min(1, deltaSeconds * 8);
+    // 막대는 빠르게 따라가고, 흰 꼬리는 잠깐 머물렀다가 빠르게 따라간다 (방금 깎인 만큼이 보인다)
+    this.shownHp += (this.barHp - this.shownHp) * Math.min(1, deltaSeconds * 18);
+    if (now >= this.trailHoldUntil) this.trailHp = Math.max(this.shownHp, this.trailHp - view.maxHp * 0.3 * deltaSeconds);
+    this.trailHp = Math.max(this.trailHp, this.shownHp);
 
-    // 팀원이 0.3초 안에 크게 때리면 (줄 지우기) 그 보드에서 블록 화살
+    // 팀원의 줄 지우기: 피해가 늘어난 만큼 그 보드에서 쏜다
     const me = this.variant.me;
     for (const id of view.order) {
       const member = view.members[id];
       if (!member || id === me) continue;
       const before = this.lastDamage[id];
       this.lastDamage[id] = member.damage;
-      if (before !== undefined && member.damage > before) this.pendingSpark[id] = (this.pendingSpark[id] || 0) + member.damage - before;
+      if (before !== undefined && member.damage - before >= 1) this.fireMate(id, member.damage - before);
     }
-    this.sparkTimer -= deltaSeconds;
-    if (this.sparkTimer <= 0) {
-      this.sparkTimer = 0.3;
-      for (const [id, amount] of Object.entries(this.pendingSpark)) {
-        if (amount >= 12) this.launch({ kind: 'bolt', from: `member:${id}`, to: 'boss', count: 4, colors: [this.memberColor(id), '#ffffff'], size: 0.8, duration: 0.6, arc: 0.25, hit: 0.4 });
-      }
-      this.pendingSpark = {};
+  }
+
+  // ---------- 줄 지우기 공격 ----------
+  // 배율 (기절 ×2 = 'stun', 보호막 = 'shield')
+  boostNow() {
+    const view = this.view;
+    if (!view) return null;
+    if (this.variant.raidTime < view.stunUntil) return 'stun';
+    if (view.shield) return 'shield';
+    return null;
+  }
+
+  // 내 줄 지우기 (event: 엔진의 clear / tspin). amount = 내 화면용 피해 (배율 포함)
+  fireClear(event, amount) {
+    const lines = event.type === 'clear' ? event.count : 0;
+    const mega = lines >= 4 || (event.spin === 'full' && lines >= 1) || (event.backToBack && lines >= 1);
+    const tier = mega ? 4 : Math.max(1, lines);
+    const rows = (event.rows || []).map((row) => clamp((row - 2) / 20, 0, 1));
+    this.addShot({ source: 'me', tier, amount, combo: event.combo || 0, rows, gather: SceneTiming.GATHER });
+  }
+
+  // 팀원의 줄 지우기 (피해만 안다: 점수 크기로 단계를 어림)
+  fireMate(id, amount) {
+    const boost = this.boostNow();
+    const points = amount / (boost === 'stun' ? RAID.STUN_MULTIPLIER : boost === 'shield' ? RAID.SHIELD_LEAK : 1) / RAID.DAMAGE_PER_POINT;
+    const tier = points >= 800 ? 4 : points >= 500 ? 3 : points >= 300 ? 2 : 1;
+    this.addShot({ source: id, tier, amount, combo: 0, rows: [], gather: SceneTiming.GATHER * 0.5 });
+  }
+
+  addShot({ source, tier, amount, combo, rows, gather }) {
+    const now = this.now;
+    const boost = this.boostNow();
+    const fireAt = now + gather + (tier === 4 ? SceneTiming.CONVERGE : 0);
+    const hitAt = fireAt + (tier === 4 ? 0.02 : SceneTiming.TRAVEL);
+    const color = boost === 'stun' ? '#ffd23d' : source === 'me' ? TIER_COLORS[tier] : this.memberColor(source);
+    this.shots.push({ source, tier, amount, boost, color, combo, rows, start: now, fireAt, hitAt, landed: false, u: null });
+  }
+
+  land(shot) {
+    const now = this.now;
+    const mine = shot.source === 'me';
+    const weight = mine ? 1 : 0.6;
+    shot.landed = true;
+    shot.fresh = true; // 그림이 첫 착탄 그림에서 불꽃과 그을음을 만든다
+    if (this.barHp !== null) this.barHp = Math.max(0, this.barHp - shot.amount);
+    this.trailHoldUntil = now + 0.35;
+    this.flash = Math.min(1, this.flash + [0, 0.35, 0.45, 0.6, 1][shot.tier] * weight);
+    this.recoil = Math.min(1.4, this.recoil + [0, 0.3, 0.45, 0.65, 1.2][shot.tier] * weight);
+    this.hitStop = Math.max(this.hitStop, [0, 0.035, 0.05, 0.075, 0.14][shot.tier] * weight);
+    this.camShake = Math.max(this.camShake, [0, 0.12, 0.18, 0.26, 0.45][shot.tier] * weight);
+    if (mine) this.variant.game.engine.events.push({ type: 'shake', amount: [0, 0.07, 0.1, 0.15, 0.3][shot.tier] });
+    // 피해 숫자: 같은 사람이 잇달아 때리면 하나로 합쳐 커진다
+    const last = this.numbers.find((number) => number.source === shot.source && now - number.popAt < SceneTiming.MERGE);
+    if (last) {
+      last.amount += shot.amount;
+      last.tier = Math.max(last.tier, shot.tier);
+      last.hits++;
+      last.popAt = now;
+      last.boost = shot.boost || last.boost;
+      last.color = shot.color;
+      last.combo = Math.max(last.combo, shot.combo);
+    } else {
+      this.numbers.push({ source: shot.source, amount: shot.amount, tier: shot.tier, boost: shot.boost, color: shot.color, u: shot.u, at: now, popAt: now, hits: 1, combo: shot.combo });
     }
   }
 
@@ -129,9 +210,20 @@ export class RaidScene {
     return this.anchors[anchor] || { x: 0, y: 0 };
   }
 
-  stepDebris(painter) {
-    const dt = this.lastDrawTime === null ? 0 : Math.min(0.05, painter.time - this.lastDrawTime);
+  // 이번 그림의 시간: 착탄 멈춤(hit-stop) 중이면 0
+  stepTime(painter) {
+    const real = this.lastDrawTime === null ? 0 : Math.min(0.05, Math.max(0, painter.time - this.lastDrawTime));
     this.lastDrawTime = painter.time;
+    this.camShake = Math.max(0, this.camShake - real);
+    if (this.hitStop > 0) {
+      this.hitStop -= real;
+      return 0;
+    }
+    this.visualTime += real;
+    return real;
+  }
+
+  stepDebris(painter, dt) {
     for (const piece of this.debris) {
       piece.age += dt;
       piece.x += piece.vx * dt;
@@ -155,27 +247,19 @@ export class RaidScene {
   begin(painter, board) {
     this.unit = painter.unit;
     this.setBoard(board);
-    this.frameDt = this.stepDebris(painter);
+    this.frameDt = this.stepTime(painter);
+    this.stepDebris(painter, this.frameDt);
     return this.frameDt;
   }
 
-  // 날아가는 것, 조각, 내 피해 숫자 (보스 옆)
-  drawFlying(painter, cell, { numbers = true, numberSize = 1 } = {}) {
-    const { context, unit } = painter;
+  // 날아가는 것 (방해 블록, 도움), 조각
+  drawFlying(painter) {
+    const context = painter.context;
     this.drawEffects(painter);
     for (const piece of this.debris) {
       context.globalAlpha = 1 - piece.age / piece.life;
       context.fillStyle = piece.color;
       context.fillRect(piece.x - piece.size / 2, piece.y - piece.size / 2, piece.size, piece.size);
-    }
-    context.globalAlpha = 1;
-    const boss = this.anchors.boss;
-    if (!numbers || !boss) return;
-    for (const number of this.numbers) {
-      const age = this.now - number.at;
-      context.globalAlpha = 1 - age / 1.3;
-      painter.text(`-${Math.round(number.amount)}`, boss.x + cell * 3.5, boss.y - cell * 2 - age * unit * 1.2,
-        { size: (number.big ? 1.0 : 0.7) * numberSize, display: true, align: 'center', color: THEME.good, glow: THEME.good });
     }
     context.globalAlpha = 1;
   }
@@ -327,21 +411,17 @@ export class RaidScene {
         y: (1 - q) * (1 - q) * from.y + 2 * (1 - q) * q * control.y + q * q * to.y,
       });
       const eased = effect.kind === 'junk' ? p * p : easeOut(p);
-      if (effect.kind === 'bolt' || effect.kind === 'junk') {
-        // 블록 여러 개가 줄지어 날아간다
+      if (effect.kind === 'junk') {
+        // 방해 블록 여러 개가 줄지어 날아간다 (진짜로 보드에 쌓일 블록이라 블록 모양)
         for (let i = 0; i < effect.count; i++) {
           const q = clamp(eased - i * 0.06, 0, 1);
           if (q <= 0) continue;
           const point = at(q);
-          const size = unit * (effect.kind === 'junk' ? 0.55 : 0.45) * effect.size;
+          const size = unit * 0.55 * effect.size;
           context.save();
           context.translate(point.x, point.y);
-          context.rotate(q * (effect.kind === 'junk' ? 9 : 4) + i);
-          if (effect.kind === 'bolt') {
-            context.shadowColor = effect.colors[i % effect.colors.length];
-            context.shadowBlur = unit * 0.5;
-          }
-          painter.block(-size / 2, -size / 2, size, effect.kind === 'junk' ? JUNK_COLOR : effect.colors[i % effect.colors.length]);
+          context.rotate(q * 9 + i);
+          painter.block(-size / 2, -size / 2, size, JUNK_COLOR);
           context.restore();
         }
       } else if (effect.kind === 'heal') {

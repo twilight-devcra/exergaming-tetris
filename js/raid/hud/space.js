@@ -9,6 +9,7 @@
 // - 배경: 별이 위에서 아래로 흐른다. 페달을 빨리 밟을수록 빨라지고, 목표를 넘으면 가까운 별이 길게 늘어난다.
 import { THEME, withAlpha, shade } from '../../draw.js';
 import { RAID } from '../boss.js';
+import { SceneTiming } from '../raid-scene.js';
 import { PieceSupply } from '../../variants/v3-supply.js';
 import { ConveyorSupply, pieceShape } from '../../variants/v3c-conveyor.js';
 import { RaidHud, clamp, ellipseHit } from './base.js';
@@ -27,16 +28,16 @@ const hashOf = (text) => [...String(text)].reduce((sum, ch) => (sum * 33 + ch.ch
 export class SpaceHud extends RaidHud {
   constructor(variant) {
     super(variant);
-    this.scene.pedalSparks = false; // 페달은 레이저로 (팀원의 큰 피해만 화살로)
     let seed = 11;
     const random = () => {
       seed = (seed * 48271) % 2147483647;
       return seed / 2147483647;
     };
     this.stars = Array.from({ length: 220 }, () => ({ x: random(), y: random(), depth: 0.15 + random() * 0.85, tint: random() }));
-    // 체력이 줄면 하나씩 생기는 상처 (선체 안의 자리)
-    this.scars = Array.from({ length: 14 }, () => ({ u: (random() - 0.5) * 1.5, v: 0.15 + random() * 0.5, size: 0.5 + random() * 0.6 }));
     this.turrets = [];
+    this.turretOf = {};  // 팀원 id → 포탑 (그 사람의 공격이 나가는 자리)
+    this.decals = [];    // 맞은 자리의 그을음 (선체 좌표) { u, v, size, at, hot }
+    this.sparks = [];    // 착탄 불꽃과 선체 조각 (화면 좌표) { kind, x, y, vx, vy, life, age, color, size, spin }
   }
 
   topStripCells() { return 1.0 + 3.6 + 3.4; }
@@ -72,27 +73,39 @@ export class SpaceHud extends RaidHud {
     const board = layout.board;
     const scene = this.scene;
     scene.begin(painter, board);
+    this.unit = unit;
     const halfWidth = Math.min(layout.width / 2 - unit * 0.3, unit * 17);
-    const recoil = scene.recoil * unit * 0.25;
-    // 모선은 화면 위로 삐져나갈 만큼 크다 (체력 막대가 그 위에 얹힌다)
-    this.ship = { cx: board.x + board.width / 2, top: layout.strip.y - unit * 1.2 - recoil + Math.sin(painter.time * 1.1) * unit * 0.08, height: unit * 5.6, halfWidth };
+    const recoil = scene.recoil * unit * 0.35;
+    this.time = scene.visualTime; // 착탄 멈춤(hit-stop) 중에는 모선이 멈춘다
+    // 모선은 화면 위로 삐져나갈 만큼 크다 (체력 막대가 그 위에 얹힌다). 맞으면 위로 밀린다
+    this.ship = { cx: board.x + board.width / 2, top: layout.strip.y - unit * 1.2 - recoil + Math.sin(this.time * 1.1) * unit * 0.08, height: unit * 5.6, halfWidth };
+    const shake = scene.camShake * unit * 0.9;
+    this.cam = { x: Math.sin(painter.time * 83) * shake, y: Math.cos(painter.time * 61) * shake * 0.7 };
     // 블록 공급 차원문 자리 (레이저가 피해 간다)
     const supply = this.conveyorStrip(layout.strip, unit);
     this.portal = { x: board.x + board.width / 2 + ConveyorSupply.FACTORY_X * unit, y: supply.y + supply.height * 0.45, r: unit * 1.35 };
+    const context = painter.context;
+    context.save();
+    context.translate(this.cam.x, this.cam.y);
     this.drawMothership(painter, board);
+    context.restore();
 
     // 팀원 보드 — drawMateCrew 가 엔진과 포탑을 달고 포탑 자리를 모은다
     this.turrets = [];
+    this.turretOf = {};
     this.drawMates(painter, layout);
     // 내 우주선의 포탑은 drawBoardFrame 이 (보드와 함께 흔들리며) 그렸다
     if (this.myTurret) this.turrets.push(this.myTurret);
-    // 레이저
-    if (!this.variant.result) for (const turret of this.turrets) this.drawTurretLaser(painter, turret);
+    // 페달 레이저는 충전 공격 때만 (팀 페달로 구슬을 깨는 때). 평소 공격은 줄 지우기 (drawShots)
+    if (!this.variant.result && this.view.charge) for (const turret of this.turrets) this.drawTurretLaser(painter, turret);
     // 보호막, 충전 구슬
     const ship = this.ship;
     this.shieldShape = { center: { x: ship.cx, y: ship.top + ship.height * 0.5 }, rx: ship.halfWidth * 1.04, ry: ship.height * 0.78 };
+    context.save();
+    context.translate(this.cam.x, this.cam.y);
     scene.drawShield(painter, this.shieldShape.center.x, this.shieldShape.center.y, unit * 0.6, { rx: this.shieldShape.rx, ry: this.shieldShape.ry });
     scene.drawOrb(painter, unit * 0.6);
+    context.restore();
     this.drawHold(painter, board.x - unit * 4.5, board.y, unit * 3.1, unit * 2.3);
   }
 
@@ -113,7 +126,7 @@ export class SpaceHud extends RaidHud {
     const { context, unit } = painter;
     const scene = this.scene;
     const view = this.view;
-    const time = painter.time;
+    const time = this.time;
     const ship = this.ship;
     const at = (u, v) => ({ x: ship.cx + u * ship.halfWidth, y: ship.top + v * ship.height });
     scene.anchors.boss = at(0, 0.55);
@@ -189,10 +202,9 @@ export class SpaceHud extends RaidHud {
     const { context, unit } = painter;
     const scene = this.scene;
     const view = this.view;
-    const time = painter.time;
+    const time = this.time;
     const ship = this.ship;
     const stunned = this.variant.raidTime < view.stunUntil;
-    const fraction = clamp((scene.shownHp ?? view.hp) / view.maxHp, 0, 1);
     const coreColor = stunned ? THEME.good : view.charge ? THEME.danger : this.bossColor();
     const tilt = stunned ? Math.sin(time * 3) * 0.025 : 0;
     context.save();
@@ -275,25 +287,39 @@ export class SpaceHud extends RaidHud {
         context.fillRect(p.x - unit * 0.1, p.y - unit * 0.05, unit * 0.2, unit * 0.1);
       }
     }
-    // 상처: 체력이 줄수록 그을음과 깜빡이는 불이 늘어난다
-    const scars = Math.round((1 - fraction) * this.scars.length);
-    for (const scar of this.scars.slice(0, scars)) {
-      const p = at(scar.u, scar.v);
-      const r = unit * scar.size;
+    // 맞은 자리마다 그을음과 금. 막 맞은 자리는 달아올랐다가 식고, 큰 공격 자리는 계속 불탄다
+    for (const decal of this.decals) {
+      const p = at(decal.u, decal.v);
+      const r = unit * decal.size;
       const soot = context.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-      soot.addColorStop(0, 'rgba(0,0,0,0.75)');
+      soot.addColorStop(0, 'rgba(0,0,0,0.8)');
       soot.addColorStop(1, 'rgba(0,0,0,0)');
       context.fillStyle = soot;
       context.fillRect(p.x - r, p.y - r, r * 2, r * 2);
-      const flicker = 0.5 + 0.5 * Math.sin(time * 17 + scar.u * 50);
-      context.fillStyle = withAlpha('#ff8a3d', 0.4 + 0.5 * flicker);
-      context.beginPath();
-      context.arc(p.x, p.y, r * 0.18 * (0.7 + flicker * 0.5), 0, Math.PI * 2);
-      context.fill();
+      context.strokeStyle = 'rgba(0,0,0,0.3)';
+      context.lineWidth = 1;
+      for (let i = 0; i < 3; i++) {
+        const a = decal.seed + i * 2.1;
+        context.beginPath();
+        context.moveTo(p.x + Math.cos(a) * r * 0.15, p.y + Math.sin(a) * r * 0.1);
+        context.lineTo(p.x + Math.cos(a + 0.3) * r * 0.55, p.y + Math.sin(a + 0.3) * r * 0.35);
+        context.stroke();
+      }
+      const heat = clamp(1 - (time - decal.at) / 1.6, 0, 1);
+      const flicker = 0.5 + 0.5 * Math.sin(time * 17 + decal.seed * 9);
+      const burning = decal.hot ? 0.45 + 0.4 * flicker : 0;
+      const glow = Math.max(heat, burning);
+      if (glow > 0.02) {
+        const ember = context.createRadialGradient(p.x, p.y, 0, p.x, p.y, r * 0.5);
+        ember.addColorStop(0, withAlpha(heat > 0.5 ? '#fff1c2' : '#ffb020', glow));
+        ember.addColorStop(1, withAlpha('#ff5c3d', 0));
+        context.fillStyle = ember;
+        context.fillRect(p.x - r * 0.5, p.y - r * 0.5, r, r);
+      }
     }
     // 맞으면 번쩍
     if (scene.flash > 0) {
-      context.fillStyle = withAlpha('#ffffff', scene.flash * 0.35);
+      context.fillStyle = withAlpha('#ffffff', Math.min(0.85, scene.flash * 0.7));
       context.fill(path);
     }
     context.restore();
@@ -428,8 +454,19 @@ export class SpaceHud extends RaidHud {
       context.fillStyle = withAlpha(me.color, down ? 0.15 : 0.55);
       context.fillRect(board.x - unit * 0.38, y, unit * 0.16, unit * 0.35);
     }
-    this.myTurret = { state: { ...me, ratio, downed: down }, x: hull.prongs[0].x, y: hull.prongs[0].y + unit * 0.2, outward: 0, scale: 1 };
+    // 포탑: 두 뿔 끝에 하나씩 (충전 공격 레이저는 왼쪽에서). 줄 지우기 공격이 여기서 나간다
+    const state = { ...me, ratio, downed: down };
+    this.myTurret = { state, x: hull.prongs[0].x, y: hull.prongs[0].y + unit * 0.2, outward: 0, scale: 1 };
+    const right = { state, x: hull.prongs[1].x, y: hull.prongs[1].y + unit * 0.2 };
     this.drawTurret(painter, this.myTurret, unit * 0.4);
+    this.drawTurret(painter, right, unit * 0.4);
+    this.myGuns = {
+      left: this.myTurret.tip, right: right.tip,
+      intake: { x: board.x + board.width / 2, y: board.y - unit * 0.25 },
+      focus: { x: board.x + board.width / 2, y: board.y - unit * 0.9 }, // 거대 광선이 나가는 곳 (두 뿔 사이, 투입구 위)
+      wallY: (fy) => board.y + board.height * fy,
+      wallX: [board.x - unit * 0.3, board.x + board.width + unit * 0.3],
+    };
     return true;
   }
 
@@ -627,6 +664,7 @@ export class SpaceHud extends RaidHud {
     const turret = { state, x: prong.x, y: prong.y + k * 0.2, outward: -facing, scale: 0.55 };
     this.drawTurret(painter, turret, k * 0.75);
     this.turrets.push(turret);
+    this.turretOf[state.id] = turret;
   }
 
   // ---------- 블록 공급: 차원문 → 견인 광선 → 투입구 ----------
@@ -752,7 +790,345 @@ export class SpaceHud extends RaidHud {
     this.drawClock(painter, right, y + unit * 0.5, { size: 0.7 });
     this.drawLinkLost(painter, right - clockWidth - unit * 0.6, y + unit * 1.0);
     if (this.shoutAt) this.drawShout(painter, this.shoutAt.x, this.shoutAt.y, 0.9);
-    this.scene.drawFlying(painter, unit * 0.6);
+    // 줄 지우기 공격과 착탄, 피해 숫자는 모든 것 위에 (모선 쪽 흔들림을 함께)
+    const context = painter.context;
+    context.save();
+    context.translate(this.cam.x, this.cam.y);
+    this.scene.drawFlying(painter);
+    this.drawShots(painter);
+    this.drawSparks(painter);
+    this.drawNumbers(painter);
+    context.restore();
+    // 내 거대 광선: 화면이 잠깐 하얗게
+    const flash = this.scene.shots.reduce((most, shot) => {
+      if (shot.source !== 'me' || shot.tier < 4) return most;
+      const age = this.scene.now - shot.fireAt;
+      return age >= 0 && age < 0.18 ? Math.max(most, 1 - age / 0.18) : most;
+    }, 0);
+    if (flash > 0) {
+      context.fillStyle = withAlpha('#ffffff', 0.22 * flash);
+      context.fillRect(0, 0, strip.width, painter.context.canvas.height);
+    }
+  }
+
+  // ---------- 줄 지우기 공격 (js/raid/raid-scene.js 의 shots) ----------
+  // 모으기(지운 줄의 빛이 벽을 타고 포탑으로) → 발사(포구 섬광, 탄) → 착탄(폭발, 충격파, 불꽃, 조각, 그을음).
+  // 한 줄 = 탄 하나, 두 줄 = 두 뿔에서 하나씩, 세 줄 = 셋(가운데 투입구에서도), 네 줄·T-스핀·백투백 = 거대 광선.
+  // 팀원은 그 사람 포탑에서 작게 (0.6배).
+  guns(shot) {
+    if (shot.source === 'me') {
+      const guns = this.myGuns;
+      if (!guns) return [];
+      if (shot.tier === 1) return [guns.left];
+      if (shot.tier === 2) return [guns.left, guns.right];
+      if (shot.tier === 3) return [guns.left, guns.intake, guns.right];
+      return [guns.focus];
+    }
+    const turret = this.turretOf[shot.source];
+    return turret?.tip ? [turret.tip] : [];
+  }
+
+  // 탄이 맞을 자리 (선체 아래 가장자리, 보호막이면 막 위)
+  shotTarget(shot, from, index, count) {
+    const ship = this.ship;
+    if (shot.u === null) {
+      // 내 공격은 내 우주선 위, 팀원 공격은 그 사람 우주선 위
+      const originX = shot.source === 'me' && this.myGuns ? this.myGuns.intake.x : from.x;
+      const base = (originX - ship.cx) / ship.halfWidth;
+      const spread = shot.tier === 4 ? 0.02 : shot.source === 'me' ? 0.3 : 0.12; // 거대 광선은 곧게 위로
+      shot.u = clamp(base + (Math.random() - 0.5) * spread, -0.85, 0.85);
+      const number = this.scene.numbers.find((entry) => entry.source === shot.source && entry.u === null);
+      if (number) number.u = shot.u;
+    }
+    const u = clamp(shot.u + (index - (count - 1) / 2) * 0.05, -0.9, 0.9);
+    const x = ship.cx + u * ship.halfWidth;
+    const to = { x, y: this.hullBottomAt(x) - (this.unit || 24) * 0.25 };
+    if (shot.boost === 'shield' && this.shieldShape) return ellipseHit(from, to, this.shieldShape.center, this.shieldShape) || to;
+    return to;
+  }
+
+  drawShots(painter) {
+    const { context, unit } = painter;
+    const now = this.scene.now;
+    for (const shot of this.scene.shots) {
+      const guns = this.guns(shot);
+      if (!guns.length) continue;
+      const scale = shot.source === 'me' ? 1 : 0.6;
+      const width = unit * (0.14 + shot.tier * 0.07) * scale;
+      const color = shot.color;
+      const targets = guns.map((gun, index) => this.shotTarget(shot, gun, index, guns.length));
+      const gatherEnd = shot.start + (shot.tier === 4 ? SceneTiming.GATHER : shot.fireAt - shot.start);
+      context.save();
+      context.globalCompositeOperation = 'lighter';
+      // 모으기: 지운 줄의 양 끝에서 빛이 벽을 타고 포탑으로 (내 것만), 포탑이 달아오른다
+      if (now < shot.fireAt) {
+        const q = clamp((now - shot.start) / Math.max(0.01, gatherEnd - shot.start), 0, 1);
+        const guns0 = this.myGuns;
+        if (shot.source === 'me' && guns0 && q < 1) {
+          const ends = shot.tier === 4 ? [guns0.left, guns0.right] : guns;
+          for (const fy of shot.rows.length ? shot.rows : [0.9]) {
+            guns0.wallX.forEach((wx, side) => {
+              const end = ends[Math.min(ends.length - 1, side)];
+              const from = { x: wx, y: guns0.wallY(fy) };
+              const e = q * q;
+              const p = { x: from.x + (end.x - from.x) * e, y: from.y + (end.y - from.y) * e };
+              const tail = { x: from.x + (end.x - from.x) * Math.max(0, e - 0.25), y: from.y + (end.y - from.y) * Math.max(0, e - 0.25) };
+              context.strokeStyle = withAlpha(color, 0.9);
+              context.lineWidth = width * 0.9;
+              context.lineCap = 'round';
+              context.beginPath();
+              context.moveTo(tail.x, tail.y);
+              context.lineTo(p.x, p.y);
+              context.stroke();
+            });
+          }
+        }
+        for (const gun of shot.tier === 4 && shot.source === 'me' && guns0 ? [guns0.left, guns0.right] : guns) this.glow(context, gun, width * (1.5 + q * 2.5), color, 0.4 + q * 0.6);
+        // 거대 광선 모으기: 두 뿔에서 뱃머리 앞 한 점으로
+        if (shot.tier === 4 && now >= gatherEnd) {
+          const c = clamp((now - gatherEnd) / SceneTiming.CONVERGE, 0, 1);
+          const focus = guns[0];
+          if (shot.source === 'me' && guns0) {
+            for (const prong of [guns0.left, guns0.right]) {
+              context.strokeStyle = withAlpha(color, 0.5 + c * 0.5);
+              context.lineWidth = width * (0.4 + c);
+              context.beginPath();
+              context.moveTo(prong.x, prong.y);
+              context.lineTo(focus.x, focus.y);
+              context.stroke();
+            }
+          }
+          this.glow(context, focus, width * (2 + c * 5), color, 0.6 + c * 0.4);
+          context.strokeStyle = withAlpha('#ffffff', c);
+          context.lineWidth = 2;
+          context.beginPath();
+          context.arc(focus.x, focus.y, width * (6 - c * 4.5), 0, Math.PI * 2);
+          context.stroke();
+        }
+      } else if (shot.tier === 4) {
+        // 거대 광선: 확 굵어졌다가 가늘어진다
+        const age = now - shot.fireAt;
+        const life = SceneTiming.BEAM + (shot.hitAt - shot.fireAt);
+        if (age < life) {
+          const envelope = age < 0.05 ? age / 0.05 : 1 - ((age - 0.05) / (life - 0.05)) ** 2;
+          const from = guns[0];
+          const to = targets[0];
+          const w = unit * 2.1 * scale * envelope * (0.9 + 0.1 * Math.sin(now * 90));
+          for (const [layer, alpha, k] of [[color, 0.35, 2.2], [color, 0.9, 1], ['#ffffff', 1, 0.45]]) {
+            context.strokeStyle = withAlpha(layer, alpha);
+            context.lineWidth = Math.max(1, w * k);
+            context.lineCap = 'round';
+            context.beginPath();
+            context.moveTo(from.x, from.y);
+            context.lineTo(to.x, to.y);
+            context.stroke();
+          }
+          this.glow(context, from, w * 2.2, color, envelope);
+          if (shot.source === 'me' && this.myGuns) {
+            for (const prong of [this.myGuns.left, this.myGuns.right]) {
+              context.strokeStyle = withAlpha(color, 0.8 * envelope);
+              context.lineWidth = Math.max(1, w * 0.3);
+              context.beginPath();
+              context.moveTo(prong.x, prong.y);
+              context.lineTo(from.x, from.y);
+              context.stroke();
+            }
+          }
+        }
+      } else if (now < shot.hitAt) {
+        // 탄: 빠르게 날아가는 빛 덩이와 꼬리 (발사하는 순간 포구 섬광)
+        const q = clamp((now - shot.fireAt) / (shot.hitAt - shot.fireAt), 0, 1);
+        guns.forEach((from, index) => {
+          const to = targets[index];
+          const angle = Math.atan2(to.y - from.y, to.x - from.x);
+          const e = q ** 1.4;
+          const head = { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e };
+          const length = width * (5 + shot.tier * 1.5);
+          context.save();
+          context.translate(head.x, head.y);
+          context.rotate(angle);
+          const trail = context.createLinearGradient(-length, 0, 0, 0);
+          trail.addColorStop(0, withAlpha(color, 0));
+          trail.addColorStop(1, withAlpha(color, 0.95));
+          context.fillStyle = trail;
+          context.beginPath();
+          context.ellipse(-length / 2, 0, length / 2, width, 0, 0, Math.PI * 2);
+          context.fill();
+          context.fillStyle = '#ffffff';
+          context.beginPath();
+          context.ellipse(0, 0, width * 1.6, width * 0.75, 0, 0, Math.PI * 2);
+          context.fill();
+          context.restore();
+          this.glow(context, head, width * 3, color, 0.8);
+          if (q < 0.4) this.glow(context, from, width * (4 - q * 6), '#ffffff', 1 - q / 0.4);
+        });
+      }
+      context.restore();
+      // 착탄
+      const age = now - shot.hitAt;
+      if (shot.landed && age >= 0) {
+        targets.forEach((to, index) => {
+          if (shot.tier === 4 && index > 0) return;
+          this.drawImpact(painter, shot, to, age, scale, index === 0 && shot.fresh);
+        });
+        shot.fresh = false;
+      }
+    }
+  }
+
+  glow(context, p, radius, color, alpha) {
+    if (radius <= 0 || alpha <= 0) return;
+    const gradient = context.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius);
+    gradient.addColorStop(0, withAlpha('#ffffff', alpha));
+    gradient.addColorStop(0.35, withAlpha(color, alpha * 0.8));
+    gradient.addColorStop(1, withAlpha(color, 0));
+    context.fillStyle = gradient;
+    context.beginPath();
+    context.arc(p.x, p.y, radius, 0, Math.PI * 2);
+    context.fill();
+  }
+
+  // 착탄: 불덩이, 납작한 충격파, (처음 한 번) 불꽃·조각·그을음. 보호막이면 막이 물결친다
+  drawImpact(painter, shot, at, age, scale, fresh) {
+    const { context, unit } = painter;
+    const tier = shot.tier;
+    const size = unit * (0.7 + tier * 0.45) * scale;
+    const shielded = shot.boost === 'shield';
+    const color = shielded ? THEME.accent : shot.color;
+    if (fresh) {
+      const count = Math.round((8 + tier * 8) * scale);
+      for (let i = 0; i < count; i++) {
+        // 선체 아래에서 아래·옆으로 튄다
+        const angle = Math.PI * (0.1 + Math.random() * 0.8);
+        const speed = unit * (6 + Math.random() * 10) * (0.7 + tier * 0.15);
+        this.sparks.push({ kind: 'spark', x: at.x, y: at.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, life: 0.25 + Math.random() * 0.3, age: 0,
+          color: Math.random() < 0.5 ? '#ffffff' : shielded ? THEME.accent : '#ffb020', size: Math.max(1.5, unit * 0.06 * (1 + tier * 0.2)) });
+      }
+      if (!shielded) {
+        for (let i = 0; i < Math.round(tier * 3 * scale); i++) {
+          const angle = Math.PI * (0.15 + Math.random() * 0.7);
+          const speed = unit * (3 + Math.random() * 5);
+          this.sparks.push({ kind: 'chunk', x: at.x, y: at.y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - unit * 2, life: 0.8 + Math.random() * 0.5, age: 0,
+            color: '#3e4a5b', size: unit * (0.15 + Math.random() * 0.2) * (0.7 + tier * 0.15), spin: (Math.random() - 0.5) * 20, angle: Math.random() * 6 });
+        }
+        const ship = this.ship;
+        this.decals.push({ u: (at.x - ship.cx) / ship.halfWidth, v: (at.y - ship.top) / ship.height - 0.04, size: (0.45 + tier * 0.22) * scale + 0.2,
+          at: this.time, hot: tier >= 3, seed: Math.random() * 6 });
+        if (this.decals.length > 40) this.decals.shift();
+      }
+    }
+    context.save();
+    context.globalCompositeOperation = 'lighter';
+    // 불덩이: 순간 크게 → 줄어든다
+    const life = 0.32 + tier * 0.05;
+    if (age < life) {
+      const p = age / life;
+      const radius = size * (p < 0.15 ? 0.6 + (p / 0.15) * 0.6 : 1.2 * (1 - (p - 0.15) / 0.85) ** 0.5);
+      this.glow(context, at, radius * 1.6, shielded ? THEME.accent : tier >= 3 ? '#ff8a3d' : color, 1 - p * 0.6);
+    }
+    // 충격파: 납작한 고리가 퍼진다
+    const ring = 0.4;
+    if (age < ring) {
+      const p = age / ring;
+      context.strokeStyle = withAlpha(shielded ? THEME.accent : '#ffffff', (1 - p) * 0.9);
+      context.lineWidth = Math.max(1.5, size * 0.18 * (1 - p));
+      context.beginPath();
+      context.ellipse(at.x, at.y, size * (0.4 + p * 2.6), size * (0.15 + p * 0.9), 0, 0, Math.PI * 2);
+      context.stroke();
+    }
+    context.restore();
+  }
+
+  drawSparks(painter) {
+    const context = painter.context;
+    const dt = this.scene.frameDt || 0;
+    for (const spark of this.sparks) {
+      spark.age += dt;
+      spark.x += spark.vx * dt;
+      spark.y += spark.vy * dt;
+      spark.vy += painter.unit * (spark.kind === 'chunk' ? 25 : 12) * dt;
+      spark.vx *= 1 - Math.min(1, dt * 2);
+      if (spark.kind === 'chunk') spark.angle += spark.spin * dt;
+    }
+    this.sparks = this.sparks.filter((spark) => spark.age < spark.life);
+    context.save();
+    for (const spark of this.sparks) {
+      const alpha = 1 - spark.age / spark.life;
+      if (spark.kind === 'spark') {
+        context.globalCompositeOperation = 'lighter';
+        context.strokeStyle = withAlpha(spark.color, alpha);
+        context.lineWidth = spark.size;
+        context.lineCap = 'round';
+        context.beginPath();
+        context.moveTo(spark.x, spark.y);
+        context.lineTo(spark.x - spark.vx * 0.03, spark.y - spark.vy * 0.03);
+        context.stroke();
+      } else {
+        // 선체 조각: 달아오른 테두리의 금속 삼각형
+        context.globalCompositeOperation = 'source-over';
+        context.save();
+        context.translate(spark.x, spark.y);
+        context.rotate(spark.angle);
+        context.globalAlpha = alpha;
+        context.fillStyle = spark.color;
+        context.strokeStyle = '#ff8a3d';
+        context.lineWidth = 1;
+        context.beginPath();
+        context.moveTo(-spark.size, -spark.size * 0.5);
+        context.lineTo(spark.size, -spark.size * 0.2);
+        context.lineTo(-spark.size * 0.2, spark.size * 0.7);
+        context.closePath();
+        context.fill();
+        context.stroke();
+        context.restore();
+      }
+    }
+    context.restore();
+  }
+
+  // 피해 숫자: 맞은 자리 아래에서 크게 튀어나왔다가 (짧게 흔들림) 떠오르며 사라진다. 잇달아 맞으면 합쳐져 다시 튄다
+  drawNumbers(painter) {
+    const { context, unit } = painter;
+    const now = this.scene.now;
+    const ship = this.ship;
+    for (const number of this.scene.numbers) {
+      const age = now - number.popAt;
+      const since = now - number.at;
+      const u = number.u ?? 0;
+      const x = ship.cx + u * ship.halfWidth;
+      const baseY = this.hullBottomAt(x) - unit * 0.8 - Math.min(since, 1.4) * unit * 0.5; // 맞은 자리 위, 선체 위에서
+      const pop = age < 0.07 ? 1.9 - (age / 0.07) * 1.05 : age < 0.15 ? 0.85 + ((age - 0.07) / 0.08) * 0.15 : 1;
+      const jitter = age < 0.15 ? unit * 0.12 : 0;
+      const mine = number.source === 'me';
+      const size = ([0, 0.8, 0.95, 1.15, 1.55][number.tier] + Math.min(0.4, (number.hits - 1) * 0.1)) * (mine ? 1 : 0.7) * pop;
+      const fade = clamp((1.4 - age) / 0.4, 0, 1);
+      const color = number.boost === 'shield' ? THEME.accent : number.boost === 'stun' ? '#ffd23d' : number.color;
+      const text = Math.round(number.amount).toLocaleString('ko-KR');
+      const px = x + (Math.random() - 0.5) * jitter;
+      const py = baseY + (Math.random() - 0.5) * jitter;
+      context.save();
+      context.globalAlpha = fade;
+      context.font = `italic 700 ${Math.round(size * unit)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+      context.textAlign = 'center';
+      context.lineJoin = 'round';
+      context.lineWidth = Math.max(3, size * unit * 0.16);
+      context.strokeStyle = '#06090d';
+      context.strokeText(text, px, py);
+      context.fillStyle = color;
+      context.shadowColor = color;
+      context.shadowBlur = unit * 0.5;
+      context.fillText(text, px, py);
+      context.shadowBlur = 0;
+      // 배율 (기절 ×2) 과 내 콤보
+      const tag = number.boost === 'stun' ? `×${RAID.STUN_MULTIPLIER}` : mine && number.combo >= 1 ? `${number.combo + 1} 콤보` : '';
+      if (tag) {
+        context.font = `italic 700 ${Math.round(size * unit * 0.42)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+        context.strokeText(tag, px, py + size * unit * 0.5);
+        context.fillStyle = color;
+        context.fillText(tag, px, py + size * unit * 0.5);
+      }
+      context.restore();
+    }
   }
 
   // 끝 장면: 작은 우주선 편대 ((x, y) = 바닥 가운데)

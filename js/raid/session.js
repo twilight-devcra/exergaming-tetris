@@ -22,7 +22,9 @@ export function relayUrlFor(setting) {
 
 export class RaidSession {
   // member: { label, grade }
-  constructor({ url = '', member }) {
+  // clock: 레이드 시각을 어림할 때 쓰는 시계 (ms). 시험(tools/raid-test.mjs)은 10배 빠른 가짜 시계를 넣는다
+  constructor({ url = '', member, clock = now }) {
+    this.clock = clock;
     this.url = url;
     this.me = `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     this.info = { label: member.label, grade: member.grade };
@@ -43,6 +45,7 @@ export class RaidSession {
     this.pendingLog = [];     // 아직 게임이 가져가지 않은 소식
     this.seq = 0;
     this.unacked = [];        // 방장이 아직 확인하지 않은 내 이벤트
+    this.history = [];        // 최근 내 이벤트 (방장이 바뀌면 새 방장이 못 받은 것을 다시 보낸다)
     this.latestReport = null;
     this.reportTimer = 0;
     this.snapshotTimer = 0;
@@ -160,7 +163,9 @@ export class RaidSession {
       this.boss = new RaidBoss(this.view && !this.offline ? this.view : null);
       this.boss.state.nextLogId += 100; // 이전 방장이 마지막에 보낸 소식과 번호가 겹치지 않게
       this.boss.addMember(this.me, this.info);
-      this.boss.apply(this.me, this.unacked); // 아직 전하지 못한 내 피해는 직접 넣는다
+      // 아직 전하지 못한 내 피해는 직접 넣는다. 이전 방장이 받았어도 내가 가진 스냅샷에 아직 없던 것까지
+      // (apply 는 이미 센 번호를 거른다)
+      this.boss.apply(this.me, this.history);
       this.unacked = [];
       if (this.lastLogId === null) this.lastLogId = this.boss.state.nextLogId - 1;
       this.view = this.boss.state;
@@ -180,11 +185,12 @@ export class RaidSession {
     } else if (from === this.hostId) {
       if (data.type === 'snap' && data.state) {
         this.view = data.state;
-        this.viewAt = now();
+        this.viewAt = this.clock();
         this.takeEntries(data.state.log || []);
-        // 방장이 받은 내 이벤트는 지운다
+        // 보낼 것 = 이 방장이 아직 세지 않은 내 이벤트. 방장이 바뀌어 새 방장이 이전 방장보다 덜 받았으면
+        // 이미 확인받았던 이벤트도 기록(history)에서 다시 꺼내 보낸다 (방장은 같은 번호를 두 번 세지 않는다)
         const mine = data.state.members?.[this.me];
-        if (mine) this.unacked = this.unacked.filter((event) => event.seq > mine.lastSeq);
+        if (mine) this.unacked = this.history.filter((event) => event.seq > mine.lastSeq);
       } else if (data.type === 'log') {
         this.takeEntries(data.entries || []);
       }
@@ -208,15 +214,17 @@ export class RaidSession {
   // 내 상태 (게임이 매 프레임 알려 준다): { ratio, stack, junk, downed }
   report(state) {
     this.latestReport = state;
-    this.reportedAt = now();
+    this.reportedAt = this.clock();
   }
 
   // 게임이 1초 넘게 상태를 안 알려 주면 (판을 그만둠) 보내지 않는다: 방장이 '없는 사람'으로 본다
-  freshReport() { return this.latestReport && now() - this.reportedAt < 1000 ? this.latestReport : null; }
+  freshReport() { return this.latestReport && this.clock() - this.reportedAt < 1000 ? this.latestReport : null; }
 
-  // 내 이벤트: { type: 'pedal', units } | { type: 'clear', lines, points }
+  // 내 이벤트: { type: 'clear', lines, points, t }
   push(event) {
     const numbered = { ...event, seq: ++this.seq };
+    this.history.push(numbered);
+    if (this.history.length > 300) this.history.shift();
     if (this.boss) this.boss.apply(this.me, [numbered]);
     else this.unacked.push(numbered);
   }
@@ -232,7 +240,8 @@ export class RaidSession {
   raidTime() {
     if (!this.view) return 0;
     if (this.boss || this.view.status !== 'running') return this.view.t;
-    return this.view.t + (now() - this.viewAt) / 1000;
+    // 소식이 끊기면 (방장이 바뀌는 중) 1초 넘게 앞서 가지 않는다: 보스도 그동안은 멈춰 있다
+    return this.view.t + Math.min(1, (this.clock() - this.viewAt) / 1000);
   }
 
   memberList() {

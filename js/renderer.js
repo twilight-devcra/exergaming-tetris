@@ -115,6 +115,9 @@ export class Renderer {
         this.shake = 0.22;
         this.effects.push({ kind: 'junk', timer: 0.4 });
         this.pushFeed(`방해 줄 +${event.count}`, THEME.danger);
+      } else if (event.type === 'shake') {
+        // 변형이 보내는 흔들림 (레이드: 내 공격이 모선에 맞을 때)
+        this.shake = Math.max(this.shake, event.amount);
       } else if (event.type === 'hardDrop') {
         this.shake = Math.max(this.shake, 0.08);
       } else if (event.type === 'lock') {

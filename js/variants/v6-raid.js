@@ -7,9 +7,8 @@
 // 연결: main 이 settings.raid 에 RaidSession(js/raid/session.js)을 넣어 준다.
 import { clamp } from './base.js';
 import { ConveyorSupply } from './v3c-conveyor.js';
-import { THEME, PIECE_COLORS } from '../draw.js';
 import { BOARD_WIDTH, BOARD_HEIGHT } from '../engine.js';
-import { RAID, pedalDamage, clearDamage } from '../raid/boss.js';
+import { RAID, clearDamage } from '../raid/boss.js';
 import { RaidScene } from '../raid/raid-scene.js';
 import { SpaceHud } from '../raid/hud/space.js';
 
@@ -20,8 +19,6 @@ export class RaidVariant extends ConveyorSupply {
     // 끝은 보스가 정한다. 소식이 끝내 안 오면(연결 끊김) 레이드 시각이 끝을 한참 지났을 때 이 태블릿이 끝낸다 (checkEnded)
     game.settings.maxSeconds = Infinity;
     this.junkTimer = Infinity;  // 방해 줄은 보스 공격으로만 온다
-    this.pendingUnits = 0;      // 아직 보내지 않은 페달 (목표 RPM 으로 밟은 초)
-    this.flushTimer = 0;
     this.damage = 0;            // 내가 넣은 피해 (내 화면용 추정. 기록은 보스 쪽 값을 쓴다)
     this.down = 0;              // 쓰러져 쉬는 남은 시간
     this.downs = 0;
@@ -73,23 +70,6 @@ export class RaidVariant extends ConveyorSupply {
     super.update(deltaSeconds);
     const game = this.game;
     if (game.engine.over) return;
-    const running = this.view?.status === 'running' && this.raidTime >= 0;
-    // 페달 → 피해 (목표 RPM 의 130% 까지만)
-    const cap = ((game.targetRpm * RAID.CADENCE_CAP) / 60) * deltaSeconds;
-    const revolutions = clamp(game.revolutionsDelta, 0, cap);
-    if (running && this.down <= 0 && revolutions > 0) {
-      const units = revolutions / (game.targetRpm / 60);
-      this.pendingUnits += units;
-      this.damage += pedalDamage(units) * this.multiplier();
-    }
-    this.flushTimer -= deltaSeconds;
-    if (this.flushTimer <= 0) {
-      this.flushTimer = RaidVariant.FLUSH_SECONDS;
-      if (this.pendingUnits > 0) {
-        this.session.push({ type: 'pedal', units: Math.round(this.pendingUnits * 1000) / 1000 });
-      }
-      this.pendingUnits = 0;
-    }
     // 쓰러짐: 팀원이 페달을 밟을수록 빨리 일어난다
     if (this.down > 0) {
       const assist = this.teammates().length ? RaidVariant.REVIVE_ASSIST * Math.min(1, this.view?.teamRatio || 0) : 0;
@@ -164,15 +144,12 @@ export class RaidVariant extends ConveyorSupply {
     const engine = this.game.engine;
     if (event.type === 'clear' || event.type === 'tspin') {
       const lines = event.type === 'clear' ? event.count : 0;
-      this.session.push({ type: 'clear', lines, points: event.points });
+      this.session.push({ type: 'clear', lines, points: event.points, t: Math.round(this.raidTime * 100) / 100 });
       const amount = clearDamage(event.points) * this.multiplier();
-      this.damage += amount;
-      // 지운 줄이 블록 화살이 되어 보스에게 날아간다 (줄 수와 보너스만큼 많고 크게)
-      const big = lines >= 3 || !!event.spin || event.backToBack;
-      const rowY = event.rows?.length ? (event.rows.reduce((sum, row) => sum + row, 0) / event.rows.length - 2) / 20 : 0.5;
-      const colors = event.spin ? [PIECE_COLORS.T] : lines >= 4 ? [PIECE_COLORS.I, '#ffffff'] : ['#ffffff', THEME.good];
-      this.scene.launch({ kind: 'bolt', from: { board: true, fy: rowY }, to: 'boss', count: 2 + lines * 2, colors, size: big ? 1.3 : 1,
-        duration: 0.55, arc: 0.3, hit: big ? 1 : 0.5, onArrive: () => this.scene.numbers.push({ amount, at: this.game.elapsed, big }) });
+      const running = this.view?.status === 'running' && this.raidTime >= 0;
+      if (running) this.damage += amount; // 방장도 레이드 중에만 센다
+      // 지운 줄이 모선을 때리는 공격이 된다 (모이기 → 발사 → 착탄, js/raid/raid-scene.js)
+      if (running) this.scene.fireClear(event, amount);
       if (event.type === 'clear') this.hud.reactClear(event);
     } else if (event.type === 'over' && ['blocked', 'lockout', 'garbage'].includes(event.reason)) {
       // 쓰러짐: 끝내지 않고 아래 줄을 덜어낸 뒤 잠깐 쉰다
@@ -246,7 +223,6 @@ RaidVariant.raid = true;                  // 레이드 대기실을 거친다 (m
 RaidVariant.title = '레이드 (협동)';
 RaidVariant.howTo = ['여럿이 함께 모선을 쓰러뜨려요. 모두의 보드가 우주선이 되어, 페달로 엔진을 돌리고 레이저를 쏴요.', '모선은 방해 줄로 공격해요. 두 줄 이상 지우면 팀원의 방해 줄을 치워 줘요.'];
 RaidVariant.JUNK_FLIGHT_SECONDS = 0.45;   // 방해 블록이 주포에서 보드까지 날아가는 시간
-RaidVariant.FLUSH_SECONDS = 0.25;         // 페달 피해를 모아 보내는 간격
 RaidVariant.DOWN_ROWS = 10;               // 쓰러지면 덜어내는 아래 줄
 RaidVariant.DOWN_SECONDS = 5;
 RaidVariant.REVIVE_ASSIST = 0.6;          // 팀 평균 페달이 목표면 이만큼 빨리 일어난다
