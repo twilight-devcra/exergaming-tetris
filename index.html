@@ -44,7 +44,7 @@
     </div>
   </section>
 
-  <!-- V6 레이드 대기실: 방 만들기 / 방 번호로 들어가기 / 혼자 연습 -->
+  <!-- 레이드 대기실: 방 만들기 / 방 번호로 들어가기 / 혼자 연습 -->
   <section id="screen-lobby" class="screen hidden">
     <div class="card lobby-card">
       <span class="eyebrow">보스 레이드 · 협동</span>
@@ -129,18 +129,15 @@
       <div id="variant-options" class="variant-options"></div>
       <h3>학년별 목표</h3>
       <table class="band-table">
-        <thead><tr><th>학년</th><th>목표 RPM</th><th>시작 레벨</th></tr></thead>
+        <thead><tr><th>학년</th><th>목표 RPM</th></tr></thead>
         <tbody id="band-rows"></tbody>
       </table>
       <h3>진행</h3>
       <div class="settings-grid">
-        <label>레벨이 오르는 간격 (초) <input type="number" id="set-levelSeconds" min="5" max="60" step="1"></label>
-        <label>한 판 최대 시간 (초) <input type="number" id="set-maxSeconds" min="60" max="600" step="10"></label>
-        <label>V3 블록 하나에 필요한 바퀴 <input type="number" id="set-revolutionsPerPiece" min="0.5" max="10" step="0.5"></label>
-        <label>V5 블록 하나에 필요한 바퀴 <input type="number" id="set-revolutionsPerRidePiece" min="0.5" max="10" step="0.5"></label>
+        <label>블록 하나에 필요한 바퀴 <input type="number" id="set-revolutionsPerPiece" min="0.5" max="10" step="0.5"></label>
         <label>안 밟으면 자동 멈춤 (초, 0 = 끔) <input type="number" id="set-autoPauseSeconds" min="0" max="60" step="1"></label>
         <label class="check"><input type="checkbox" id="set-showSimulator"> PC 페달 시뮬레이터 보이기</label>
-        <label class="wide">V6 레이드 중계 주소 (비우면 이 페이지를 연 서버) <input type="text" id="set-raidRelay" placeholder="wss://..." spellcheck="false"></label>
+        <label class="wide">레이드 중계 주소 (비우면 이 페이지를 연 서버) <input type="text" id="set-raidRelay" placeholder="wss://..." spellcheck="false"></label>
       </div>
       <h3>기록</h3>
       <div class="row">

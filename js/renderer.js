@@ -247,7 +247,7 @@ export class Renderer {
       this.topCells = topCells;
       this.resize();
     }
-    this.drawBackground();
+    if (!game?.variant.drawBackdrop(this.painter, { width: this.width, height: this.height, distance: this.distance, rpm: this.rpm })) this.drawBackground();
     if (!game) return;
     if (!overlay) this.watchGame(game, deltaSeconds);
     const context = this.context;
@@ -258,8 +258,11 @@ export class Renderer {
     context.translate(shakeX, shakeY);
     this.drawBoard(game);
     context.restore();
-    this.drawLeftPanel(game);
-    this.drawRightPanel(game);
+    const layout = { board: this.board, strip: this.strip, leftX: this.leftX, rightX: this.rightX, sideWidth: this.sideWidth, width: this.width, height: this.height };
+    if (!game.variant.drawHud(this.painter, layout)) {
+      this.drawLeftPanel(game);
+      this.drawRightPanel(game);
+    }
     game.variant.drawBoardSurround(this.painter, this.board);
     if (this.topCells) game.variant.drawTopStrip(this.painter, this.strip, this.board);
     this.drawParticles();
@@ -277,7 +280,9 @@ export class Renderer {
     const pulse = danger ? 0.55 + 0.45 * Math.sin(this.time * 10) : 1;
     // 보드 바탕과 격자
     const pad = cell * 0.25;
-    painter.chamfer(board.x - pad, board.y - pad, board.width + pad * 2, board.height + pad * 2, cell * 0.6, 'rgba(8,12,17,0.92)', THEME.panelEdge, 1);
+    // 변형이 보드 둘레를 직접 그리면 (V6e 우주선 선체) 기본 받침과 모서리 꺾쇠를 그리지 않는다
+    const framed = game.variant.drawBoardFrame(painter, board, { warmth, danger, pulse });
+    if (!framed) painter.chamfer(board.x - pad, board.y - pad, board.width + pad * 2, board.height + pad * 2, cell * 0.6, 'rgba(8,12,17,0.92)', THEME.panelEdge, 1);
     context.fillStyle = THEME.boardBackground;
     context.fillRect(board.x, board.y, board.width, board.height);
     context.strokeStyle = THEME.grid;
@@ -362,6 +367,7 @@ export class Renderer {
       }
     }
     game.variant.drawBoardOverlay(painter, board);
+    if (framed) return;
     // 모서리 꺾쇠
     context.strokeStyle = frameColor;
     context.globalAlpha = pulse;

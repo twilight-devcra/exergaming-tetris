@@ -38,7 +38,7 @@ const App = {
   lastRevolutions: 0,
   lastRecordId: null,
   lastTime: performance.now(),
-  raid: null,            // V6 레이드 연결 (RaidSession)
+  raid: null,            // 레이드 연결 (RaidSession)
   raidRound: null,       // 이 태블릿이 시작한 레이드 판 번호
   raidCode: '',          // 대기실에서 누르는 방 번호
   raidTickAt: performance.now(),
@@ -157,8 +157,8 @@ const App = {
     }
   },
 
-  // ---------- V6 레이드 대기실 ----------
-  isRaidMode() { return variantById(this.settings.variantId).id === 'v6'; },
+  // ---------- 레이드 대기실 ----------
+  isRaidMode() { return !!variantById(this.settings.variantId).raid; },
   playerText() { return `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`; },
 
   bindLobby() {
@@ -272,11 +272,7 @@ const App = {
     const band = this.settings.bands[bandOf(this.player.grade).id];
     return {
       targetRpm: band.targetRpm,
-      startLevel: band.startLevel,
-      levelSeconds: this.settings.levelSeconds,
-      maxSeconds: this.settings.maxSeconds,
       revolutionsPerPiece: this.settings.revolutionsPerPiece,
-      revolutionsPerRidePiece: this.settings.revolutionsPerRidePiece,
       raid: this.isRaidMode() ? this.raid : null,
     };
   },
@@ -361,7 +357,7 @@ const App = {
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
     const isRace = Array.isArray(record.distanceTrace);
-    const isRaid = record.variantId === 'v6';
+    const isRaid = !!variantById(record.variantId).raid;
     $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace ? ' m' : '');
     if (isRace) $('#result-reason').textContent = `${record.place}위 / ${record.fieldSize}명 · 크래시 ${record.crashes}번 · 블록 점수 ${record.puzzleScore.toLocaleString('ko-KR')}`;
     if (isRaid) {
@@ -412,8 +408,7 @@ const App = {
     for (const band of GRADE_BANDS) {
       const row = document.createElement('tr');
       row.innerHTML = `<td>${band.label}</td>`
-        + `<td><input type="number" min="20" max="120" step="1" data-band="${band.id}" data-field="targetRpm"></td>`
-        + `<td><input type="number" min="1" max="10" step="1" data-band="${band.id}" data-field="startLevel"></td>`;
+        + `<td><input type="number" min="20" max="120" step="1" data-band="${band.id}" data-field="targetRpm"></td>`;
       bandRows.append(row);
     }
     bandRows.addEventListener('change', (event) => {
@@ -423,7 +418,7 @@ const App = {
       this.settings.bands[input.dataset.band][input.dataset.field] = value;
       this.saveAndRenderSettings();
     });
-    for (const field of ['levelSeconds', 'maxSeconds', 'revolutionsPerPiece', 'revolutionsPerRidePiece', 'autoPauseSeconds']) {
+    for (const field of ['revolutionsPerPiece', 'autoPauseSeconds']) {
       $(`#set-${field}`).onchange = (event) => {
         const value = Number(event.target.value);
         if (Number.isFinite(value) && value >= 0) this.settings[field] = value;
@@ -469,7 +464,7 @@ const App = {
     document.querySelectorAll('.variant-option').forEach((button) =>
       button.classList.toggle('selected', button.dataset.id === this.settings.variantId));
     document.querySelectorAll('#band-rows input').forEach((input) => (input.value = this.settings.bands[input.dataset.band][input.dataset.field]));
-    for (const field of ['levelSeconds', 'maxSeconds', 'revolutionsPerPiece', 'revolutionsPerRidePiece', 'autoPauseSeconds']) {
+    for (const field of ['revolutionsPerPiece', 'autoPauseSeconds']) {
       $(`#set-${field}`).value = this.settings[field];
     }
     $('#set-showSimulator').checked = this.settings.showSimulator;
@@ -589,8 +584,9 @@ const App = {
     } else if (this.state === 'finish') {
       overlay = { scene: (painter, screen) => this.game.variant.drawFinish(painter, screen, this.sceneTime) };
     } else if (this.state === 'countdown') {
-      overlay = { big: String(Math.ceil(this.countdown)), title: this.game.variant.constructor.title,
-        lines: [...this.game.variant.constructor.howTo, '페달을 밟으며 준비하세요!'] };
+      // quietCountdown: 숫자만 (설명 글 없이)
+      overlay = this.game.variant.quietCountdown ? { big: String(Math.ceil(this.countdown)) }
+        : { big: String(Math.ceil(this.countdown)), title: this.game.variant.constructor.title, lines: [...this.game.variant.constructor.howTo, '페달을 밟으며 준비하세요!'] };
     }
     this.renderer.draw(inGame ? this.game : null, overlay, deltaSeconds);
     requestAnimationFrame((nextTime) => this.frame(nextTime));

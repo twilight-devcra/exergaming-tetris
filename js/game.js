@@ -2,15 +2,15 @@
 import { Engine, gravityRowsPerSecond } from './engine.js';
 
 export class Game {
-  // settings: { targetRpm, startLevel, levelSeconds, maxSeconds }
+  // settings: { targetRpm, revolutionsPerPiece, maxSeconds?, raid? }. 판 길이는 변형이 정한다 (레이스 3분, 레이드는 보스가)
   constructor(VariantClass, settings, seed = Date.now()) {
-    this.settings = settings;
+    this.settings = { maxSeconds: Infinity, ...settings };
     this.seed = seed;
     this.engine = new Engine(seed);
     this.elapsed = 0;
     this.rpm = 0;
     this.revolutionsDelta = 0;
-    this.level = settings.startLevel;
+    this.level = 1;
     this.frameEvents = [];
     this.stats = { rpmTimeSum: 0, secondsAtTarget: 0, pedalSeconds: 0, rpmTrace: [], traceTimer: 0 };
     this.variant = new VariantClass(this);
@@ -18,11 +18,8 @@ export class Game {
 
   get over() { return this.engine.over; }
   get targetRpm() { return this.settings.targetRpm; }
-  get timeLevel() {
-    return Math.min(15, this.settings.startLevel + Math.floor(this.elapsed / this.settings.levelSeconds));
-  }
 
-  // actions: { moveSteps, softDrop, rotateCW, rotateCCW, hardDrop, hold, helpers: [bool, bool, bool] }
+  // actions: { moveSteps, softDrop, rotateCW, rotateCCW, hardDrop, hold }
   update(deltaSeconds, actions, rpm, revolutionsDelta) {
     if (this.over) return;
     this.rpm = rpm;
@@ -35,11 +32,9 @@ export class Game {
     variant.update(deltaSeconds);
     this.level = variant.level();
     engine.level = this.level;
-    engine.pointsMultiplier = variant.pointsMultiplier();
 
     if (!variant.boardFrozen()) {
       this.trySpawn();
-      actions.helpers.forEach((pressed, index) => pressed && variant.helper(index));
       if (actions.hold) this.hold();
       if (actions.rotateCW) engine.rotate(1);
       if (actions.rotateCCW) engine.rotate(-1);
@@ -48,7 +43,7 @@ export class Game {
         for (let i = 0; i < Math.abs(actions.moveSteps); i++) if (!engine.move(direction)) break;
       }
       if (actions.hardDrop) engine.hardDrop();
-      const rowsPerSecond = gravityRowsPerSecond(this.level) * variant.gravityMultiplier();
+      const rowsPerSecond = gravityRowsPerSecond(this.level);
       engine.tick(deltaSeconds, rowsPerSecond, actions.softDrop);
       this.trySpawn();
     }

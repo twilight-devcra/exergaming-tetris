@@ -15,18 +15,15 @@ export const gradeLabel = (grade) => (grade <= 6 ? `초${grade}` : `중${grade -
 export const DEFAULT_SETTINGS = {
   variantId: 'v3r',
   bands: {
-    g12: { targetRpm: 50, startLevel: 1 },
-    g34: { targetRpm: 55, startLevel: 1 },
-    g56: { targetRpm: 60, startLevel: 2 },
-    ms: { targetRpm: 65, startLevel: 3 },
+    g12: { targetRpm: 50 },
+    g34: { targetRpm: 55 },
+    g56: { targetRpm: 60 },
+    ms: { targetRpm: 65 },
   },
-  levelSeconds: 18,           // 이만큼마다 레벨이 하나 오른다 (V1, V2, V4)
-  maxSeconds: 300,            // 한 판 최대 시간
-  revolutionsPerPiece: 1.5,   // V3: 블록 하나에 필요한 바퀴 수
-  revolutionsPerRidePiece: 1.5, // V5: 달리기 구간에서 블록 하나에 필요한 바퀴 수
+  revolutionsPerPiece: 1.5,   // 블록 하나에 필요한 바퀴 수
   autoPauseSeconds: 8,        // 센서 연결 중 이만큼 안 밟으면 일시정지 (0 = 끔)
   showSimulator: true,        // PC 테스트용 페달 시뮬레이터 표시
-  raidRelay: '',              // V6 레이드 중계 주소 (wss://...). 비우면 이 페이지를 연 서버
+  raidRelay: '',              // 레이드 중계 주소 (wss://...). 비우면 이 페이지를 연 서버
 };
 
 function readJson(key, fallback) {
@@ -113,8 +110,8 @@ export function classStandings(variantId, grade) {
 export function gamesCsv() {
   const columns = ['id', 'startedAt', 'variantId', 'grade', 'classNo', 'studentNo', 'score', 'lines', 'level', 'durationSec',
     'endReason', 'averageRpm', 'targetRpm', 'shareAtTarget', 'pedalSource', 'rating', 'playedAgain',
-    'puzzleScore', 'courseId', 'place', 'fieldSize', 'crashes', 'expectedDistance', // 여기까지 여섯 칸은 V3r 레이스만 (puzzleScore 는 V6 도)
-    'raidResult', 'teamSize', 'bossHpLeft', 'heals', 'helped', 'pips', 'downs', 'raidRoom']; // V6 레이드만
+    'puzzleScore', 'courseId', 'place', 'fieldSize', 'crashes', 'expectedDistance', // 여기까지 여섯 칸은 레이스만 (puzzleScore 는 V6 도)
+    'raidResult', 'teamSize', 'bossHpLeft', 'heals', 'helped', 'pips', 'downs', 'raidRoom']; // 레이드만
   const games = loadGames();
   // 다시 했는가: 같은 학생이 10분 안에 다음 판을 시작했으면 1
   const rows = games.map((game, index) => {

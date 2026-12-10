@@ -38,7 +38,7 @@ export class Bot {
   }
 
   actions(engine, deltaSeconds) {
-    const actions = { moveSteps: 0, softDrop: false, rotateCW: false, rotateCCW: false, hardDrop: false, hold: false, helpers: [false, false, false] };
+    const actions = { moveSteps: 0, softDrop: false, rotateCW: false, rotateCCW: false, hardDrop: false, hold: false };
     this.delay -= deltaSeconds;
     if (engine.piece && this.delay <= 0) {
       const plan = bestPlacement(engine);

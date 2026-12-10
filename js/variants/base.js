@@ -6,13 +6,10 @@ export class Variant {
   }
 
   update(deltaSeconds) {}                  // eslint-disable-line no-unused-vars
-  level() { return this.game.timeLevel; }  // 지금 레벨 (낙하 속도와 줄 점수)
-  usesLevel() { return true; }             // false 면 화면에 레벨을 보이지 않는다
-  gravityMultiplier() { return 1; }        // 낙하 속도 배율
-  pointsMultiplier() { return 1; }         // 줄 점수 배율
+  level() { return 1; }                    // 지금 레벨 (낙하 속도와 줄 점수)
+  usesLevel() { return false; }            // true 면 화면에 레벨을 보인다
   boardFrozen() { return false; }          // true 면 블록 조작과 낙하가 멈춘다
   takePiece() { return true; }             // 새 블록을 내보내도 되는가 (true 면 하나를 쓴 것으로 본다)
-  helper(index) {}                         // eslint-disable-line no-unused-vars
   onEvent(event) {}                        // eslint-disable-line no-unused-vars
 
   // 화면: 오른쪽 아래 패널, 보드 위 덮개, 보드 테두리 색
@@ -27,6 +24,13 @@ export class Variant {
   summaryExtras() { return {}; }           // 판 기록에 덧붙이거나 바꿀 값 (score 를 바꾸면 순위도 그 값으로)
   topStripCells() { return 0; }            // 보드 위에 띠가 필요하면 그 높이 (칸)
   drawTopStrip(painter, strip, board) {}   // eslint-disable-line no-unused-vars
+  // 화면 양옆을 통째로 그리고 싶으면 true 를 돌려준다 (그러면 왼쪽·오른쪽 패널, 알림 피드를 그리지 않는다)
+  // layout: { board, strip, leftX, rightX, sideWidth, width, height }
+  drawHud(painter, layout) { return false; } // eslint-disable-line no-unused-vars
+  // 배경을 직접 그리면 true (그러면 기본 바닥 격자를 그리지 않는다). scene: { width, height, distance, rpm }
+  drawBackdrop(painter, scene) { return false; } // eslint-disable-line no-unused-vars
+  // 보드 둘레(받침과 모서리 꺾쇠 자리)를 직접 그리면 true. 보드와 함께 흔들린다. frame: { warmth, danger, pulse }
+  drawBoardFrame(painter, board, frame) { return false; } // eslint-disable-line no-unused-vars
 }
 
 export const clamp = (value, low, high) => Math.max(low, Math.min(high, value));

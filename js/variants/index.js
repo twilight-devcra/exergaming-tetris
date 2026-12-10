@@ -1,11 +1,6 @@
-import { PedalGravity } from './v1-gravity.js';
-import { PowerMeter } from './v2-power.js';
-import { PieceSupply } from './v3-supply.js';
-import { ConveyorSupply } from './v3c-conveyor.js';
 import { RaceSupply } from './v3r-race.js';
-import { IntervalZones } from './v4-zones.js';
-import { RideAndBuild } from './v5-ride-build.js';
 import { RaidVariant } from './v6-raid.js';
 
-export const VARIANTS = [PedalGravity, PowerMeter, PieceSupply, ConveyorSupply, RaceSupply, IntervalZones, RideAndBuild, RaidVariant];
+// 고를 수 있는 모드: 레이스(V3r)와 레이드(V6e). V3·V3c 는 둘의 바탕 규칙(블록 공급, 컨베이어)으로만 남는다.
+export const VARIANTS = [RaceSupply, RaidVariant];
 export const variantById = (id) => VARIANTS.find((variant) => variant.id === id) || VARIANTS[0];

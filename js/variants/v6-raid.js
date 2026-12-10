@@ -1,19 +1,17 @@
-// V6 보스 레이드 (협동): 여러 명이 각자 자전거로 V3c 블록 컨베이어를 하면서 한 보스를 같이 쓰러뜨린다.
+// 레이드 (협동, 우주): 여러 명이 각자 자전거로 V3c 블록 공급 규칙을 하면서 한 모선을 같이 쓰러뜨린다.
 // 보스 판정은 방장 태블릿이 한다 (js/raid/boss.js). 이 태블릿은 자기 판을 하면서
 // - 페달과 줄 지우기를 피해로 보내고 (내 화면에는 바로 보인다),
-// - 보스 소식을 받아 방해 줄(공격), 도움(방해 줄 치우기), 단계, 충전 공격, 보호막, 끝을 보여 준다.
+// - 보스 소식을 받아 방해 줄(공격), 도움(방해 줄 치우기), 단계, 충전 공격, 보호막, 끝을 그림으로 보여 준다.
 // 꼭대기까지 쌓으면 끝나지 않고 쓰러짐: 아래 줄을 덜어내고 잠깐 쉰다. 팀이 페달을 밟을수록 빨리 일어난다.
+// 화면: 설명 글·알림 피드 없이 그림과 짧은 외침만 (js/raid/hud/space.js). 날아가는 것들은 js/raid/raid-scene.js.
 // 연결: main 이 settings.raid 에 RaidSession(js/raid/session.js)을 넣어 준다.
 import { clamp } from './base.js';
 import { ConveyorSupply } from './v3c-conveyor.js';
-import { PieceSupply } from './v3-supply.js';
-import { THEME, PIECE_COLORS, withAlpha } from '../draw.js';
+import { THEME, PIECE_COLORS } from '../draw.js';
 import { BOARD_WIDTH, BOARD_HEIGHT } from '../engine.js';
-import { RAID, BOSS_NAME, pedalDamage, clearDamage } from '../raid/boss.js';
+import { RAID, pedalDamage, clearDamage } from '../raid/boss.js';
 import { RaidScene } from '../raid/raid-scene.js';
-
-const easeOut = (progress) => 1 - (1 - clamp(progress, 0, 1)) ** 3;
-const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+import { SpaceHud } from '../raid/hud/space.js';
 
 export class RaidVariant extends ConveyorSupply {
   constructor(game) {
@@ -32,7 +30,8 @@ export class RaidVariant extends ConveyorSupply {
     this.result = null;         // 'won' | 'lost'
     this.endInfo = null;
     this.round = this.view?.round;
-    this.scene = new RaidScene(this); // 보스·공격·도움을 그림으로 (js/raid/raid-scene.js)
+    this.scene = new RaidScene(this); // 날아가는 것들 (js/raid/raid-scene.js)
+    this.hud = new SpaceHud(this);     // 화면 (js/raid/hud/space.js)
   }
 
   // 끝 소식을 놓쳤어도 (연결이 끊겼다 돌아옴) 보스 상태가 끝났으면 끝낸다
@@ -88,8 +87,6 @@ export class RaidVariant extends ConveyorSupply {
       this.flushTimer = RaidVariant.FLUSH_SECONDS;
       if (this.pendingUnits > 0) {
         this.session.push({ type: 'pedal', units: Math.round(this.pendingUnits * 1000) / 1000 });
-        // 페달 불꽃: 보드에서 보스로
-        this.scene.launch({ kind: 'spark', from: 'board-corner', to: 'boss', color: THEME.good, size: clamp(this.pendingUnits * 3, 0.4, 1.5), duration: 0.55, hit: 0.04 });
       }
       this.pendingUnits = 0;
     }
@@ -97,7 +94,6 @@ export class RaidVariant extends ConveyorSupply {
     if (this.down > 0) {
       const assist = this.teammates().length ? RaidVariant.REVIVE_ASSIST * Math.min(1, this.view?.teamRatio || 0) : 0;
       this.down -= deltaSeconds * (1 + assist);
-      if (this.down <= 0) this.feed('다시 출발!', THEME.good);
     }
     for (const entry of this.session.takeLog()) this.onRaid(entry);
     this.checkEnded();
@@ -112,40 +108,19 @@ export class RaidVariant extends ConveyorSupply {
     this.session.report({ ratio: 0, stack: this.stackHeight(), junk: this.junkRows(), downed: this.down > 0 });
   }
 
-  feed(text, color = THEME.text, shake = false) {
-    this.game.engine.events.push({ type: 'feed', text, color, shake });
-  }
-
-  banner(title, sub, color, strong = true) {
-    this.game.engine.events.push({ type: 'banner', title, sub, color, strong });
-  }
-
-  // 보스 소식
+  // 보스 소식: 규칙에 닿는 것(공격, 도움, 끝)을 처리하고, 화면은 외침(hud.react)으로
   onRaid(entry) {
     const engine = this.game.engine;
     const mine = entry.target === this.me;
     switch (entry.type) {
-      case 'warn':
-        if (entry.kind === 'target') {
-          if (mine) this.banner('보스가 나를 노려요!', `${RAID.WARN_SECONDS}초 뒤 방해 줄 ${entry.rows}줄`, THEME.danger);
-          else this.feed(`보스가 ${entry.targetLabel}을(를) 노려요`, THEME.warn);
-        } else {
-          this.feed(`보스 공격 준비  ·  ${RAID.WARN_SECONDS}초 뒤 모두 ${entry.rows}줄`, THEME.warn);
-        }
-        break;
       case 'attack':
         // 일시정지했다 돌아온 경우처럼 오래된 공격은 맞지 않는다
         if (this.raidTime - entry.t > RaidVariant.STALE_ATTACK_SECONDS) break;
-        // 주먹을 내려치면 방해 블록이 날아가고, 내 보드에 닿을 때 방해 줄이 생긴다
+        // 주포가 쏘면 방해 블록이 날아오고, 내 보드에 닿을 때 방해 줄이 생긴다
         this.scene.throwFist();
-        if (entry.kind === 'all' || mine) {
-          if (this.down > 0) this.feed('쓰러져 있어서 공격을 피했어요', THEME.quiet);
-          else {
-            this.scene.launch({ kind: 'junk', from: 'fist', to: 'board-bottom', count: entry.rows * 3, duration: RaidVariant.JUNK_FLIGHT_SECONDS, arc: 0.35,
-              onArrive: () => { if (!engine.over && this.down <= 0) engine.addGarbage(entry.rows); } });
-          }
-        } else {
-          this.feed(`${entry.targetLabel}에게 방해 줄 ${entry.rows}줄`, THEME.quiet);
+        if ((entry.kind === 'all' || mine) && this.down <= 0) {
+          this.scene.launch({ kind: 'junk', from: 'fist', to: 'board-bottom', count: entry.rows * 3, duration: RaidVariant.JUNK_FLIGHT_SECONDS, arc: 0.35,
+            onArrive: () => { if (!engine.over && this.down <= 0) engine.addGarbage(entry.rows); } });
         }
         for (const member of this.teammates()) {
           if (entry.kind === 'all' || entry.target === member.id) {
@@ -161,51 +136,16 @@ export class RaidVariant extends ConveyorSupply {
             engine.removeBottomRow();
             this.helped++;
             this.scene.helpFlash = 1;
-            this.feed(`${entry.fromLabel}이(가) 방해 줄을 치워 줬어요!`, THEME.good);
           } });
         } else if (entry.from === this.me) {
           this.heals++;
           this.scene.launch({ kind: 'heal', from: 'board-top', to: `member:${entry.to}`, duration: 0.6, arc: 0.3 });
-          this.feed(`도움!  ·  ${entry.toLabel}의 방해 줄을 치웠어요`, THEME.good);
         } else {
           this.scene.launch({ kind: 'heal', from: `member:${entry.from}`, to: `member:${entry.to}`, duration: 0.6, arc: 0.6 });
         }
         break;
-      case 'phase':
-        this.banner(`${entry.phase}단계`, entry.phase === 2 ? '보스가 화났어요' : '마지막 단계!', THEME.warn);
-        break;
-      case 'charge-start':
-        this.banner('충전 공격!', `${entry.seconds}초 안에 다 같이 페달을 힘껏!`, THEME.danger);
-        break;
       case 'charge-result':
         this.scene.orbResult(entry.ok);
-        if (entry.ok) this.banner('보스 기절!', `${entry.stun}초 동안 피해 ×${RAID.STUN_MULTIPLIER}`, THEME.good);
-        else this.banner('충전 공격을 못 막았어요', `모두 방해 줄 ${RAID.CHARGE_FAIL_ROWS}줄`, THEME.danger, false);
-        break;
-      case 'shield-up':
-        this.banner('보호막!', entry.need > 1 ? `서로 다른 ${entry.need}명이 줄을 지워 깨세요` : '줄을 지워 깨세요', THEME.accent);
-        break;
-      case 'pip':
-        this.feed(entry.by === this.me ? `보호막을 깼어요!  ·  ${entry.left}칸 남음` : `${entry.label} 보호막 깨기  ·  ${entry.left}칸 남음`,
-          THEME.accent);
-        break;
-      case 'shield-down':
-        this.banner('보호막 파괴!', '다시 제대로 피해가 들어가요', THEME.accent);
-        break;
-      case 'shield-fade':
-        this.feed('보호막이 사라졌어요', THEME.quiet);
-        break;
-      case 'enrage':
-        this.banner('보스 폭주!', '공격이 잦아져요. 끝까지 버텨요!', THEME.danger);
-        break;
-      case 'join':
-        if (entry.member !== this.me) this.feed(`${entry.label} ${entry.back ? '다시 ' : ''}합류!`, THEME.accent);
-        break;
-      case 'leave':
-        if (entry.member !== this.me) this.feed(`${entry.label} 연결 끊김  ·  보스 체력이 그만큼 줄어요`, THEME.quiet);
-        break;
-      case 'down':
-        if (entry.member !== this.me) this.feed(`${entry.label} 쓰러짐  ·  페달로 도와주세요`, THEME.quiet);
         break;
       case 'end':
         if (this.result) break;
@@ -216,6 +156,7 @@ export class RaidVariant extends ConveyorSupply {
       default:
         break;
     }
+    this.hud.react(entry);
   }
 
   onEvent(event) {
@@ -232,6 +173,7 @@ export class RaidVariant extends ConveyorSupply {
       const colors = event.spin ? [PIECE_COLORS.T] : lines >= 4 ? [PIECE_COLORS.I, '#ffffff'] : ['#ffffff', THEME.good];
       this.scene.launch({ kind: 'bolt', from: { board: true, fy: rowY }, to: 'boss', count: 2 + lines * 2, colors, size: big ? 1.3 : 1,
         duration: 0.55, arc: 0.3, hit: big ? 1 : 0.5, onArrive: () => this.scene.numbers.push({ amount, at: this.game.elapsed, big }) });
+      if (event.type === 'clear') this.hud.reactClear(event);
     } else if (event.type === 'over' && ['blocked', 'lockout', 'garbage'].includes(event.reason)) {
       // 쓰러짐: 끝내지 않고 아래 줄을 덜어낸 뒤 잠깐 쉰다
       engine.over = false;
@@ -244,7 +186,6 @@ export class RaidVariant extends ConveyorSupply {
       engine.backToBack = false;
       this.down = RaidVariant.DOWN_SECONDS;
       this.downs++;
-      this.feed(`쓰러졌어요!  ·  ${RaidVariant.DOWN_SECONDS}초 쉬기`, THEME.danger, true);
     }
   }
 
@@ -263,17 +204,8 @@ export class RaidVariant extends ConveyorSupply {
     return incoming === null ? 0 : clamp(1 - incoming / RAID.WARN_SECONDS, 0, 1) * 0.8;
   }
 
-  statusText() {
-    if (this.down > 0) return `쓰러졌어요! ${Math.ceil(this.down)}초 뒤 다시${this.teammates().length ? ' (팀이 밟을수록 빨라요)' : ''}`;
-    if (this.view?.charge) return '충전 공격! 페달을 힘껏 밟으세요!';
-    if (this.view?.attack?.kind === 'target' && this.view.attack.target === this.me) return '보스가 나를 노려요! 줄을 지워 대비하세요';
-    if (!this.session.offline && !this.session.connected) return '연결이 끊겼어요. 다시 연결하는 중… (게임은 계속돼요)';
-    return super.statusText();
-  }
-
-  headline() { return { label: '내 피해', value: Math.floor(this.damage).toLocaleString('ko-KR'), unit: '' }; }
+  statusText() { return ''; } // 글 안내는 없다
   rankValue() { return Math.floor(this.damage); }
-  remainingSeconds() { return Math.max(0, RAID.SECONDS - Math.max(0, this.raidTime)); }
 
   summaryExtras() {
     const view = this.view;
@@ -292,77 +224,28 @@ export class RaidVariant extends ConveyorSupply {
     };
   }
 
-  // ---------- 화면 ----------
-  topStripCells() { return ConveyorSupply.STRIP_CELLS + RaidVariant.BOSS_CELLS; }
-
-  drawTopStrip(painter, strip, board) {
-    const unit = painter.unit;
-    // 컨베이어를 먼저, 그 위에 보스와 날아가는 것들 (js/raid/raid-scene.js)
-    this.scene.boardRect = board;
-    super.drawTopStrip(painter, { ...strip, y: strip.y + unit * RaidVariant.BOSS_CELLS, height: strip.height - unit * RaidVariant.BOSS_CELLS }, board);
-    this.scene.drawStrip(painter, strip, board);
-  }
-
-  // 내 보드 위: 올라올 줄 미리 보기, 조준선, 쓰러짐
+  // ---------- 화면 (js/raid/hud/space.js) ----------
+  get quietCountdown() { return true; } // 카운트다운은 숫자만
+  topStripCells() { return this.hud.topStripCells(); }
+  drawTopStrip(painter, strip, board) { this.hud.drawTopStrip(painter, strip, board); }
   drawBoardOverlay(painter, board) { this.scene.drawBoard(painter, board); }
-
-  // 오른쪽 패널: 팀 카드, 그 아래 내 페달 게이지와 블록 공급
-  drawPanel(painter, rect) {
-    const { unit } = painter;
-    const bottomSpace = unit * 4.4;
-    this.scene.drawRoster(painter, rect, bottomSpace);
-    const left = rect.x + unit * 0.5;
-    const innerWidth = rect.width - unit;
-    const bottomY = rect.y + rect.height - bottomSpace + unit * 0.6;
-    painter.gauge({ x: left, y: bottomY, width: innerWidth, height: unit * 0.4 }, this.game.rpm, this.game.targetRpm);
-    const full = this.stock >= PieceSupply.STOCK_CAP;
-    painter.label(`준비된 블록 ${this.stock}/${PieceSupply.STOCK_CAP}`, left, bottomY + unit * 2.0, { color: this.stock ? THEME.text : THEME.danger, size: 0.38 });
-    painter.bar({ x: left, y: bottomY + unit * 2.25, width: innerWidth, height: unit * 0.16 }, full ? 1 : this.progress, full ? THEME.quiet : THEME.warn);
+  drawHud(painter, layout) {
+    if (this.view) this.hud.drawHud(painter, layout);
+    return true; // 양옆 패널과 알림 피드는 그리지 않는다
   }
+  drawBackdrop(painter, scene) { return this.hud.drawBackdrop(painter, scene); }
+  drawBoardFrame(painter, board, frame) { return this.view ? this.hud.drawBoardFrame(painter, board, frame) : false; }
 
-  // ---------- 끝 장면 (main 이 결과 화면 전에 보여 준다) ----------
+  // 끝 장면 (main 이 결과 화면 전에 보여 준다)
   finishSeconds() { return RaidVariant.FINISH_SECONDS; }
-
-  drawFinish(painter, screen, t) {
-    const { context, unit } = painter;
-    const won = this.result === 'won';
-    context.fillStyle = withAlpha(THEME.background, 0.88 * easeOut(t / 0.4));
-    context.fillRect(screen.x, screen.y, screen.width, screen.height);
-    const centerX = screen.x + screen.width / 2;
-    const centerY = screen.y + screen.height * 0.42;
-    const enter = easeOut(t / 0.5);
-    const color = won ? THEME.good : THEME.warn;
-    context.globalAlpha = enter;
-    const lineWidth = Math.min(screen.width * 0.7, unit * 26) * enter;
-    context.fillStyle = color;
-    context.fillRect(centerX - lineWidth / 2, centerY - unit * 2.6, lineWidth, 3);
-    context.fillRect(centerX - lineWidth / 2, centerY + unit * 1.1, lineWidth, 3);
-    painter.text(won ? '토벌 성공!' : '보스가 도망쳤어요', centerX, centerY, { size: 2.4 - enter * 0.3, display: true, align: 'center', color: THEME.text, glow: color });
-    const sub = won ? `${clock(this.endInfo?.seconds ?? RAID.SECONDS)} 만에 ${BOSS_NAME}을(를) 쓰러뜨렸어요`
-      : `${BOSS_NAME}의 체력 ${Math.ceil((this.endInfo?.hpLeft ?? 0) * 100)}% 남음 · 다음엔 꼭!`;
-    painter.text(sub, centerX, centerY + unit * 2.2, { size: 0.6, weight: 700, align: 'center', color: THEME.quiet });
-    // 팀 전체 (공평하게: 피해 순위가 아니라 함께 한 일)
-    const members = this.session.memberList();
-    const teamHeals = members.reduce((sum, member) => sum + (member.heals || 0), 0);
-    const items = [['함께한 사람', `${members.length}명`], ['서로 도운 횟수', `${teamHeals}번`], ['내 피해', Math.floor(this.damage).toLocaleString('ko-KR')], ['내가 도운 횟수', `${this.heals}번`]];
-    const step = unit * 6;
-    items.forEach(([label, value], index) => {
-      const appear = easeOut((t - 0.6 - index * 0.15) / 0.3);
-      if (appear <= 0) return;
-      const x = centerX + (index - (items.length - 1) / 2) * step;
-      context.globalAlpha = appear;
-      painter.label(label, x, centerY + unit * 3.6, { align: 'center', size: 0.4 });
-      painter.text(value, x, centerY + unit * 4.6, { size: 0.85, display: true, align: 'center', color: THEME.text });
-    });
-    context.globalAlpha = 1;
-  }
+  drawFinish(painter, screen, t) { this.hud.drawFinish(painter, screen, t); }
 }
 
-RaidVariant.id = 'v6';
-RaidVariant.title = 'V6 보스 레이드 (협동)';
-RaidVariant.howTo = ['여럿이 함께 보스를 쓰러뜨려요. 페달과 줄 지우기가 보스에게 피해를 줘요.', '보스는 방해 줄로 공격해요. 두 줄 이상 지우면 팀원의 방해 줄을 치워 줘요.'];
-RaidVariant.BOSS_CELLS = 3.7;             // 컨베이어 위에 더하는 높이 (칸): 체력 줄 + 보스 자리 (보스는 왼쪽 패널 위에 선다)
-RaidVariant.JUNK_FLIGHT_SECONDS = 0.45;   // 방해 블록이 주먹에서 보드까지 날아가는 시간
+RaidVariant.id = 'v6e';                   // 예전 기록과 맞추려고 V6e 번호를 그대로 쓴다
+RaidVariant.raid = true;                  // 레이드 대기실을 거친다 (main)
+RaidVariant.title = '레이드 (협동)';
+RaidVariant.howTo = ['여럿이 함께 모선을 쓰러뜨려요. 모두의 보드가 우주선이 되어, 페달로 엔진을 돌리고 레이저를 쏴요.', '모선은 방해 줄로 공격해요. 두 줄 이상 지우면 팀원의 방해 줄을 치워 줘요.'];
+RaidVariant.JUNK_FLIGHT_SECONDS = 0.45;   // 방해 블록이 주포에서 보드까지 날아가는 시간
 RaidVariant.FLUSH_SECONDS = 0.25;         // 페달 피해를 모아 보내는 간격
 RaidVariant.DOWN_ROWS = 10;               // 쓰러지면 덜어내는 아래 줄
 RaidVariant.DOWN_SECONDS = 5;

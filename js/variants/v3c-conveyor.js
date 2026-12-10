@@ -7,7 +7,7 @@ import { PIECE_COLORS, THEME, withAlpha } from '../draw.js';
 import { pieceCells } from '../engine.js';
 
 // 블록 모양의 칸 (가로·세로 0부터) 과 크기
-function pieceShape(type) {
+export function pieceShape(type) {
   const cells = pieceCells(type, 0);
   const minX = Math.min(...cells.map(([x]) => x));
   const minY = Math.min(...cells.map(([, y]) => y));
@@ -246,9 +246,6 @@ export class ConveyorSupply extends PieceSupply {
   }
 }
 
-ConveyorSupply.id = 'v3c';
-ConveyorSupply.title = 'V3c 블록 컨베이어';
-ConveyorSupply.howTo = ['페달을 밟으면 공장에서 블록이 만들어져 컨베이어로 실려 와요.', '아래에서 방해 줄이 올라와요. 줄을 지워서 버티세요!'];
 ConveyorSupply.STRIP_CELLS = 3.4;          // 보드 위 컨베이어 띠의 높이 (칸)
 ConveyorSupply.PIECE_CELL = 0.8;           // 매달린 블록의 칸 크기 (보드 칸 대비)
 ConveyorSupply.SPACING = 3.5;                // 고리 사이 간격 (칸)

@@ -105,7 +105,7 @@ export class Engine {
     this.score = 0;
     this.lines = 0;
     this.level = 1;            // 줄 점수에 곱한다 (게임이 매 프레임 정한다)
-    this.pointsMultiplier = 1; // 줄 지우기 점수 배율 (변형 규칙이 매 프레임 정한다)
+    this.pointsMultiplier = 1; // 줄 지우기 점수 배율
     this.combo = -1;           // 줄을 지운 블록이 이어진 횟수 - 1 (-1 = 이어지지 않음)
     this.backToBack = false;   // 마지막 지우기가 어려운 지우기였는가
     this.lastKick = null;      // 마지막 동작이 회전이면 쓴 벽 차기 번호 (0~4), 아니면 null (T-스핀 판정)
@@ -250,18 +250,7 @@ export class Engine {
     return true;
   }
 
-  // 지금 블록과 큐의 맨 앞 블록을 바꾼다 (V2 도우미). 바꾼 블록을 놓을 수 없으면 아무것도 하지 않는다
-  swapWithNext() {
-    if (!this.piece) return false;
-    const replacement = { type: this.queue[0], rotation: 0, x: 3, y: this.piece.y };
-    if (!this.fits(replacement)) return false;
-    this.queue[0] = this.piece.type;
-    this.piece = replacement;
-    this.lockTimer = 0;
-    return true;
-  }
-
-  // 맨 아래 줄을 없앤다 (V2 도우미). 점수는 없다
+  // 맨 아래 줄을 없앤다 (레이드에서 팀원이 방해 줄을 치워 줄 때). 점수는 없다
   removeBottomRow() {
     this.grid.pop();
     this.grid.unshift(Array(BOARD_WIDTH).fill(null));

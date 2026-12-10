@@ -4,7 +4,6 @@ const KEYBOARD = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'softDrop',
   Space: 'hardDrop', ArrowUp: 'rotateCW', KeyX: 'rotateCW', KeyZ: 'rotateCCW', ControlLeft: 'rotateCCW',
   KeyC: 'hold', ShiftLeft: 'hold', ShiftRight: 'hold',
-  Digit1: 'helper1', Digit2: 'helper2', Digit3: 'helper3',
   Escape: 'pause', Enter: 'confirm',
 };
 
@@ -12,11 +11,10 @@ const KEYBOARD = {
 const GAMEPAD = {
   14: 'left', 15: 'right', 13: 'softDrop', 12: 'hardDrop',
   0: 'rotateCW', 1: 'rotateCCW', 2: 'hold', 3: 'hardDrop',
-  4: 'helper1', 5: 'helper2', 6: 'helper3', 7: 'helper3',
   9: 'pause', 8: 'confirm',
 };
 
-const EDGE_ACTIONS = ['hardDrop', 'rotateCW', 'rotateCCW', 'hold', 'helper1', 'helper2', 'helper3', 'pause', 'confirm'];
+const EDGE_ACTIONS = ['hardDrop', 'rotateCW', 'rotateCCW', 'hold', 'pause', 'confirm'];
 
 export class Controls {
   constructor() {
@@ -106,7 +104,6 @@ export class Controls {
       rotateCW: edges.rotateCW,
       rotateCCW: edges.rotateCCW,
       hold: edges.hold,
-      helpers: [edges.helper1, edges.helper2, edges.helper3],
       pause: edges.pause,
       confirm: edges.confirm,
     };

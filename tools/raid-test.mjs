@@ -56,7 +56,7 @@ host.session.addBot();
 host.session.start();
 await until(() => tablets.every((tablet) => tablet.session.view?.status === 'running'), 'all tablets see the start', 5, pumpLobby);
 for (const tablet of tablets) {
-  tablet.game = new Game(RaidVariant, { targetRpm: 60, startLevel: 1, levelSeconds: 18, maxSeconds: 300, revolutionsPerPiece: 1.5, revolutionsPerRidePiece: 1.5, raid: tablet.session }, 100 + tablet.index);
+  tablet.game = new Game(RaidVariant, { targetRpm: 60, revolutionsPerPiece: 1.5, raid: tablet.session }, 100 + tablet.index);
 }
 check(true, 'raid started on all tablets');
 

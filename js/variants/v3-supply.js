@@ -12,12 +12,6 @@ export class PieceSupply extends Variant {
     this.waiting = false;                 // 블록이 없어 기다리는 중
   }
 
-  // 블록 공급이 주 압박이라 낙하 속도는 천천히 오른다
-  level() {
-    const { startLevel, levelSeconds } = this.game.settings;
-    return Math.min(15, startLevel + Math.floor(this.game.elapsed / (levelSeconds * 2)));
-  }
-
   update(deltaSeconds) {
     if (this.stock < PieceSupply.STOCK_CAP) {
       this.progress += this.game.revolutionsDelta / this.game.settings.revolutionsPerPiece;
@@ -75,9 +69,6 @@ export class PieceSupply extends Variant {
   }
 }
 
-PieceSupply.id = 'v3';
-PieceSupply.title = 'V3 블록 공급';
-PieceSupply.howTo = ['페달을 밟아야 다음 블록이 만들어져요.', '아래에서 방해 줄이 올라와요. 줄을 지워서 버티세요!'];
 PieceSupply.START_STOCK = 2;
 PieceSupply.STOCK_CAP = 3;
 PieceSupply.JUNK_START_SECONDS = 14;

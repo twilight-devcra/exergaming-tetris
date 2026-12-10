@@ -203,8 +203,6 @@ export class RaceSupply extends ConveyorSupply {
   }
 
   // 레벨은 쓰지 않는다: 낙하 속도와 줄 점수가 시간이나 학년에 따라 바뀌지 않고, 어려움은 코스(방해 줄)가 정한다
-  level() { return 1; }
-  usesLevel() { return false; }
 
   segmentAt(seconds) {
     return this.course.segments.find((segment) => seconds < segment.until) || this.course.segments[this.course.segments.length - 1];
@@ -899,7 +897,7 @@ export class RaceSupply extends ConveyorSupply {
 }
 
 RaceSupply.id = 'v3r';
-RaceSupply.title = 'V3r 레이스';
+RaceSupply.title = '레이스';
 RaceSupply.howTo = ['3분 동안 비슷한 실력의 선수들보다 멀리 가세요. 페달을 밟으면 앞으로 가고, 줄을 지우면 부스트!', '꼭대기까지 쌓이면 크래시로 잠깐 멈춰요.'];
 // 이번 주 코스: 모두 같은 블록 순서와 방해 줄을 받는다
 RaceSupply.courseSeed = () => weekStart();
