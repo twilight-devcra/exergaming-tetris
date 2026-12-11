@@ -30,6 +30,11 @@ function reachable(grid, piece, rotation, x) {
   return true;
 }
 
+// 레이드 봇과 같은 네 가지 값에서 시작해 넓은 공용 보드에 맞췄다: 묻힌 구멍 하나가 팀 전체의 줄을 막으므로 구멍은 더 무겁게(-2.5),
+// 대신 울퉁불퉁도 무겁게(-0.5) 해서 탑을 쌓지 않는다. 넓은 줄은 한 블록으로 꽉 차는 일이 드물어 줄이 찬 정도(fill)를 크게 본다.
+// 예전 가중치(구멍 -3.6, 울퉁불퉁 -0.27)는 좁고 높은 탑을 쌓았다 (5명 판 칸당 울퉁불퉁 1.15 → 0.89, 줄 수는 같다)
+export const BRIDGE_WEIGHTS = { lines: 0.76, fill: 2, height: -0.51, holes: -2.5, bumps: -0.5, outside: -0.3 };
+
 // 놓은 뒤 이 사람이 보는 구역(양옆 한 칸 더)의 모양을 매긴다: 높이 합, 구멍, 울퉁불퉁, 꽉 찬 줄, 줄이 찬 정도
 function score(grid, cells, zone, from, to, gaps) {
   const width = grid[0].length;
@@ -61,7 +66,9 @@ function score(grid, cells, zone, from, to, gaps) {
   const total = heights.reduce((sum, height) => sum + height, 0);
   const center = cells.reduce((sum, [x]) => sum + x, 0) / cells.length;
   const outside = center < zone.start ? zone.start - center : center > zone.end ? center - zone.end : 0;
-  return full * 8 + fill * 2 - total * 0.51 - holes * 3.6 - bumps * 0.18 * 1.5 - outside * 0.4;
+  // 줄, 높이, 구멍, 울퉁불퉁 + 넓은 줄이 찬 정도 + 내 구역 밖 벌점
+  return BRIDGE_WEIGHTS.lines * full + BRIDGE_WEIGHTS.fill * fill + BRIDGE_WEIGHTS.height * total + BRIDGE_WEIGHTS.holes * holes
+    + BRIDGE_WEIGHTS.bumps * bumps + BRIDGE_WEIGHTS.outside * outside;
 }
 
 export class BridgeBot {
