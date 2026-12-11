@@ -86,24 +86,24 @@ export class ConveyorSupply extends PieceSupply {
     const running = this.beltSpeed > 0.5;
 
     // 레일을 천장에 거는 받침
-    context.fillStyle = 'rgba(255,255,255,0.18)';
+    context.fillStyle = THEME.hanger;
     for (const x of [railLeft + unit * 0.3, toScreenX(ConveyorSupply.SPACING * 1.5)]) context.fillRect(x - 1, strip.y - unit, 2, railY - strip.y + unit);
     // 레일: 어두운 철제 + 위아래 가는 선. 체인 눈금이 페달만큼 흐른다
-    context.fillStyle = '#1a232e';
+    context.fillStyle = THEME.rail;
     context.fillRect(railLeft, railY - unit * 0.13, railRight - railLeft, unit * 0.26);
-    context.fillStyle = running ? THEME.accent : 'rgba(255,255,255,0.25)';
+    context.fillStyle = running ? THEME.accent : THEME.idle;
     context.fillRect(railLeft, railY - unit * 0.13, railRight - railLeft, 1);
     context.fillRect(railLeft, railY + unit * 0.13 - 1, railRight - railLeft, 1);
     const linkGap = unit * 0.4;
     const shift = ((this.chain * unit) % linkGap + linkGap) % linkGap;
-    context.fillStyle = running ? withAlpha(THEME.accent, 0.8) : 'rgba(255,255,255,0.25)';
+    context.fillStyle = running ? withAlpha(THEME.accent, 0.8) : THEME.idle;
     for (let x = railRight - shift; x > railLeft + unit * 0.1; x -= linkGap) context.fillRect(x - unit * 0.1, railY - 1, unit * 0.2, 2);
 
     // 투입구 표시 (보드 가운데 위): 도착하면 라임색 꺾쇠가 깜빡인다. 보드 둘레에 길을 그리는 변형은 끈다
     const ready = this.frontArrived;
     if (this.showDropMarker) {
     const markY = strip.y + strip.height - unit * 0.35;
-    context.strokeStyle = ready ? THEME.good : 'rgba(255,255,255,0.25)';
+    context.strokeStyle = ready ? THEME.good : THEME.idle;
     context.globalAlpha = ready ? 0.6 + 0.4 * Math.sin(painter.time * 10) : 1;
     context.lineWidth = 2;
     for (const offset of [0, unit * 0.18]) {
@@ -140,7 +140,7 @@ export class ConveyorSupply extends PieceSupply {
     const boxHeight = railY + unit * 0.5 - boxTop;
     const boxLeft = factoryX - boxWidth / 2;
     const stateColor = full ? THEME.quiet : THEME.warn;
-    painter.chamfer(boxLeft, boxTop, boxWidth, boxHeight, unit * 0.3, 'rgba(16,24,34,0.95)', withAlpha(stateColor, 0.7), 1.5);
+    painter.chamfer(boxLeft, boxTop, boxWidth, boxHeight, unit * 0.3, THEME.panel, withAlpha(stateColor, 0.7), 1.5);
     if (this.pressFlash > 0) painter.chamfer(boxLeft, boxTop, boxWidth, boxHeight, unit * 0.3, withAlpha(THEME.good, this.pressFlash * 2));
     painter.label('공장', boxLeft + unit * 0.3, boxTop + unit * 0.5, { color: stateColor, size: 0.36 });
     // 진행 칸 4개
@@ -148,7 +148,7 @@ export class ConveyorSupply extends PieceSupply {
     for (let segment = 0; segment < 4; segment++) {
       const amount = full ? 1 : clamp(this.progress * 4 - segment, 0, 1);
       const x = boxLeft + unit * 0.3 + segment * (segmentWidth + 3);
-      context.fillStyle = 'rgba(255,255,255,0.08)';
+      context.fillStyle = THEME.track;
       context.fillRect(x, boxTop + unit * 0.68, segmentWidth, unit * 0.2);
       if (amount > 0) {
         context.fillStyle = full ? THEME.quiet : THEME.warn;

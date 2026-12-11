@@ -52,7 +52,7 @@ export class PieceSupply extends Variant {
       const ready = slot < this.stock;
       const building = slot === this.stock;
       painter.roundRect(left, slotY, innerWidth, slotHeight, unit * 0.3,
-        ready ? 'rgba(94,230,176,0.16)' : 'rgba(255,255,255,0.04)', ready ? THEME.good : THEME.panelEdge);
+        ready ? 'rgba(94,230,176,0.16)' : THEME.faint, ready ? THEME.good : THEME.panelEdge);
       painter.piece(queue[slot], left + innerWidth / 2, slotY + slotHeight / 2 - (building ? unit * 0.2 : 0), unit * 0.55,
         ready ? 1 : building ? 0.25 + this.progress * 0.5 : 0.12);
       if (building) {

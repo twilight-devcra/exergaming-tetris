@@ -35,7 +35,7 @@ The simulator panel (top left) is on by default. You can switch it off in 설정
 
 ## Modes
 
-The screen theme is also chosen in 설정 → 게임 방식 → 화면 테마: **기본** (the dark e-sports HUD), **클린 프로** (light menus, one red accent, no glow) or **블록 장난감** (thick outlines, pressable buttons, outlined text; meant for the co-op modes). Menus are themed in `css/themes.css` via `<html data-theme>`; the canvas follows `setCanvasTheme` in `js/draw.js`. Each mode's own scenery (the raid ship, the 다리 cliff) keeps its art in every theme.
+The screen theme is also chosen in 설정 → 게임 방식 → 화면 테마: **기본** (the dark e-sports HUD), **클린 프로** (light menus, one red accent, no glow) or **블록 장난감** (thick outlines, pressable buttons, outlined text; meant for the co-op modes). Menus are themed in `css/themes.css` via `<html data-theme>`; the canvas follows `setCanvasTheme` in `js/draw.js`. Each theme has two canvas palettes: a light one that matches its menus (레이스 and 다리, including the 다리 cliff scene), and a dark one for modes whose scenery is dark (레이드 keeps its space scene, so it sets `darkScene`). The 기본 theme's palettes are the original colors.
 
 Choose the mode in 설정 → 게임 방식. 설정 has four tabs (게임 방식, 페달, 레이드, 기록), and every number has a slider next to its input box. Each is one file in `js/variants/`, with its tuning constants at the bottom.
 

@@ -276,6 +276,7 @@ export class RaidVariant extends ConveyorSupply {
 
 RaidVariant.id = 'v6e';                   // 예전 기록과 맞추려고 V6e 번호를 그대로 쓴다
 RaidVariant.raid = true;                  // 레이드 대기실을 거친다 (main)
+RaidVariant.darkScene = true;             // 우주 장면이 어두워서 화면 테마의 어두운 바탕을 쓴다 (js/draw.js setCanvasTheme)
 RaidVariant.title = '레이드 (협동)';
 RaidVariant.howTo = ['여럿이 함께 모선을 쓰러뜨려요. 페달로 블록을 만들고, 줄을 지워 모선을 쏴요.', '모선은 방해 줄로 공격해요. 두 줄 이상 지우면 팀원의 방해 줄을 치워 줘요.'];
 RaidVariant.JUNK_FLIGHT_SECONDS = 0.45;   // 방해 블록이 주포에서 보드까지 날아가는 시간

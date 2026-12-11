@@ -309,6 +309,7 @@ const App = {
       return;
     }
     const VariantClass = variantById(this.settings.variantId);
+    applyTheme(this.settings.theme, VariantClass.darkScene ? 'dark' : 'light');
     this.game = VariantClass.createGame ? VariantClass.createGame(this.gameSettings(), Date.now())
       : new Game(VariantClass, this.gameSettings(), VariantClass.courseSeed ? VariantClass.courseSeed() : Date.now());
     if (this.game.variant.loadField) this.game.variant.loadField(this.player, loadGames());

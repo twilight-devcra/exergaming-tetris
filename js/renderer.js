@@ -172,8 +172,8 @@ export class Renderer {
   drawBackground() {
     const { context, width, height } = this;
     const gradient = context.createLinearGradient(0, 0, 0, height);
-    gradient.addColorStop(0, '#0e151d');
-    gradient.addColorStop(1, '#070a0e');
+    gradient.addColorStop(0, THEME.bgTop);
+    gradient.addColorStop(1, THEME.bgBottom);
     context.fillStyle = gradient;
     context.fillRect(0, 0, width, height);
 
@@ -185,11 +185,11 @@ export class Renderer {
     context.rect(0, horizon, width, height - horizon);
     context.clip();
     const floor = context.createLinearGradient(0, horizon, 0, height);
-    floor.addColorStop(0, 'rgba(34,229,255,0)');
-    floor.addColorStop(1, `rgba(34,229,255,${0.05 + intensity * 0.05})`);
+    floor.addColorStop(0, withAlpha(THEME.sceneLine, 0));
+    floor.addColorStop(1, withAlpha(THEME.sceneLine, 0.05 + intensity * 0.05));
     context.fillStyle = floor;
     context.fillRect(0, horizon, width, height - horizon);
-    context.strokeStyle = `rgba(34,229,255,${0.07 + intensity * 0.1})`;
+    context.strokeStyle = withAlpha(THEME.sceneLine, 0.07 + intensity * 0.1);
     context.lineWidth = 1;
     for (let i = -24; i <= 24; i++) {
       context.beginPath();
@@ -211,14 +211,14 @@ export class Renderer {
     context.globalAlpha = 1;
     // 지평선의 가는 빛
     const glow = context.createLinearGradient(0, 0, width, 0);
-    glow.addColorStop(0, 'rgba(34,229,255,0)');
-    glow.addColorStop(0.5, `rgba(34,229,255,${0.25 + intensity * 0.3})`);
-    glow.addColorStop(1, 'rgba(34,229,255,0)');
+    glow.addColorStop(0, withAlpha(THEME.sceneLine, 0));
+    glow.addColorStop(0.5, withAlpha(THEME.sceneLine, 0.25 + intensity * 0.3));
+    glow.addColorStop(1, withAlpha(THEME.sceneLine, 0));
     context.fillStyle = glow;
     context.fillRect(0, horizon - 1, width, 2);
 
     // 위쪽의 가는 사선 장식
-    context.strokeStyle = 'rgba(255,255,255,0.03)';
+    context.strokeStyle = withAlpha(THEME.sceneMark, 0.03);
     context.lineWidth = 1;
     for (let x = -height; x < width; x += 28) {
       context.beginPath();
@@ -229,7 +229,7 @@ export class Renderer {
 
     // 빠르게 달리면 화면 양옆에 속도 선
     if (intensity > 0.75) {
-      context.strokeStyle = `rgba(255,255,255,${(intensity - 0.75) * 0.6})`;
+      context.strokeStyle = withAlpha(THEME.sceneMark, (intensity - 0.75) * 0.6);
       for (let i = 0; i < 10; i++) {
         const y = ((i * 0.137 + 0.05) % 1) * height;
         const phase = (this.time * (1.6 + (i % 3) * 0.5) + i * 0.31) % 1;
@@ -293,7 +293,7 @@ export class Renderer {
     const pad = cell * 0.25;
     // 변형이 보드 둘레를 직접 그리면 (V6e 우주선 선체) 기본 받침과 모서리 꺾쇠를 그리지 않는다
     const framed = game.variant.drawBoardFrame(painter, board, { warmth, danger, pulse });
-    if (!framed) painter.chamfer(board.x - pad, board.y - pad, board.width + pad * 2, board.height + pad * 2, cell * 0.6, 'rgba(8,12,17,0.92)', THEME.panelEdge, 1);
+    if (!framed) painter.chamfer(board.x - pad, board.y - pad, board.width + pad * 2, board.height + pad * 2, cell * 0.6, THEME.boardFrame, THEME.panelEdge, 1);
     context.fillStyle = THEME.boardBackground;
     context.fillRect(board.x, board.y, board.width, board.height);
     context.strokeStyle = THEME.grid;
@@ -311,9 +311,9 @@ export class Renderer {
       context.stroke();
     }
     // 출발 띠 (숨은 2줄): 조금 어둡게, 아래에 경계선. 블록 전체가 이 띠 안에서 멈추면 끝 (lock out)
-    context.fillStyle = 'rgba(0,0,0,0.35)';
+    context.fillStyle = THEME.spawnShade;
     context.fillRect(board.x, board.y, board.width, HIDDEN_ROWS * cell);
-    context.fillStyle = 'rgba(255,255,255,0.16)';
+    context.fillStyle = THEME.spawnLine;
     context.fillRect(board.x, board.y + HIDDEN_ROWS * cell - 1, board.width, 2);
     // 위험하면 보드 가장자리가 붉게 물든다
     if (warmth > 0) {
@@ -375,7 +375,7 @@ export class Renderer {
       if (effect.kind !== 'flash') continue;
       const progress = 1 - effect.timer / 0.35;
       const halfWidth = (board.width / 2) * (1 - easeOut(progress));
-      context.fillStyle = `rgba(255,255,255,${0.9 - progress * 0.5})`;
+      context.fillStyle = withAlpha(THEME.flash, 0.9 - progress * 0.5);
       for (const row of effect.rows) {
         context.fillRect(board.x + board.width / 2 - halfWidth, cellY(row), halfWidth * 2, cell);
       }
@@ -460,7 +460,7 @@ export class Renderer {
         { size: 1.45, display: true, align: 'right', color: THEME.text });
     }
     cursorY += cell * 1.75;
-    context.fillStyle = 'rgba(255,255,255,0.07)';
+    context.fillStyle = THEME.track;
     context.fillRect(left + cell * 0.5, cursorY, width - cell, 1);
     cursorY += cell * 0.85;
     const row = (label, value, color = THEME.text) => {
@@ -522,7 +522,7 @@ export class Renderer {
       const fade = Math.min(1, (FEED_SECONDS - entry.age) / 0.8) * (1 - index * 0.12);
       context.globalAlpha = Math.max(0, fade) * slideIn;
       const x = area.x - (1 - slideIn) * cell * 2;
-      painter.slant(x + cell * 0.15, y, area.width - cell * 0.3, rowHeight, 'rgba(10,15,21,0.85)', 0.25);
+      painter.slant(x + cell * 0.15, y, area.width - cell * 0.3, rowHeight, THEME.panel, 0.25);
       context.fillStyle = entry.color;
       context.fillRect(x + cell * 0.05, y, 3, rowHeight);
       painter.text('›', x + cell * 0.4, y + rowHeight * 0.72, { size: 0.6, hud: true, weight: 700, color: entry.color });
@@ -571,7 +571,7 @@ export class Renderer {
   // overlay: { title, lines: [], big } — 카운트다운·일시정지. { scene: (painter, screen) => ... } 는 draw 가 따로 부른다
   drawOverlay(overlay) {
     const { context, painter, board, cell } = this;
-    context.fillStyle = 'rgba(6,9,13,0.82)';
+    context.fillStyle = withAlpha(THEME.scrim, 0.82);
     context.fillRect(board.x, board.y, board.width, board.height);
     const centerX = board.x + board.width / 2;
     let cursorY = board.y + board.height * 0.3;

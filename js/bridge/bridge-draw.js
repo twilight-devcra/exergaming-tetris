@@ -9,7 +9,6 @@ const GAP_CELLS = 0.5;
 const CLEAR_WORDS = ['', '한 줄', '두 줄!', '세 줄!!', '네 줄!!!'];
 const WOOD = '#b07a45';
 const WOOD_DARK = '#6e4626';
-const ROCK = '#2a3340';
 // 지운 줄 → 다리 판자: 줄이 가운데로 오므라들어 판자가 되고 (SQUEEZE), 다리 끝으로 날아가 놓인다 (FLY)
 const SQUEEZE = 0.3;
 const FLY = 0.6;
@@ -125,8 +124,8 @@ export class BridgeView {
   drawSky(painter, screen) {
     const context = painter.context;
     const gradient = context.createLinearGradient(0, 0, 0, screen.height);
-    gradient.addColorStop(0, '#101a2a');
-    gradient.addColorStop(1, '#06090d');
+    gradient.addColorStop(0, THEME.deepTop);
+    gradient.addColorStop(1, THEME.deepBottom);
     context.fillStyle = gradient;
     context.fillRect(0, 0, screen.width, screen.height);
   }
@@ -146,12 +145,12 @@ export class BridgeView {
     context.clip();
     // 하늘과 먼 산 (걸은 만큼 천천히 흐른다)
     const sky = context.createLinearGradient(0, strip.y, 0, strip.y + strip.height);
-    sky.addColorStop(0, '#1b2d4a');
-    sky.addColorStop(1, '#0d1522');
+    sky.addColorStop(0, THEME.skyTop);
+    sky.addColorStop(1, THEME.skyBottom);
     context.fillStyle = sky;
     context.fillRect(strip.x, strip.y, strip.width, strip.height);
     const groundY = strip.y + strip.height * 0.66;
-    context.fillStyle = '#16233a';
+    context.fillStyle = THEME.hills;
     for (let i = -1; i < 12; i++) {
       const span = strip.width / 5;
       const baseX = strip.x + ((i * span - walked * cell * 0.15) % (span * 12) + span * 12) % (span * 12) - span;
@@ -163,8 +162,8 @@ export class BridgeView {
     }
     // 낭떠러지 아래 어둠
     const chasm = context.createLinearGradient(0, groundY, 0, strip.y + strip.height);
-    chasm.addColorStop(0, '#05070b');
-    chasm.addColorStop(1, '#000000');
+    chasm.addColorStop(0, THEME.chasmTop);
+    chasm.addColorStop(1, THEME.chasmBottom);
     context.fillStyle = chasm;
     context.fillRect(strip.x, groundY, strip.width, strip.height);
 
@@ -174,9 +173,9 @@ export class BridgeView {
     // 출발 절벽
     const cliffRight = plankX(0);
     if (cliffRight > strip.x) {
-      context.fillStyle = ROCK;
+      context.fillStyle = THEME.rock;
       context.fillRect(strip.x, groundY, cliffRight - strip.x, strip.height);
-      context.fillStyle = '#3a4a5c';
+      context.fillStyle = THEME.rockTop;
       context.fillRect(strip.x, groundY, cliffRight - strip.x, cell * 0.15);
     }
     // 판자
@@ -309,7 +308,7 @@ export class BridgeView {
     const left = client.bridge.planks - client.walkedNow();
     const danger = clamp(1 - left / 3, 0, 1);
     const pulse = 0.6 + 0.4 * Math.sin(this.time * 10);
-    painter.chamfer(board.x - cell * 0.25, board.y - cell * 0.25, board.width + cell * 0.5, board.height + cell * 0.5, cell * 0.6, 'rgba(8,12,17,0.92)',
+    painter.chamfer(board.x - cell * 0.25, board.y - cell * 0.25, board.width + cell * 0.5, board.height + cell * 0.5, cell * 0.6, THEME.boardFrame,
       danger > 0 ? withAlpha(THEME.danger, 0.4 + 0.6 * danger * pulse) : THEME.panelEdge, danger > 0 ? 2 : 1);
     context.fillStyle = THEME.boardBackground;
     context.fillRect(board.x, board.y, board.width, board.height);
@@ -333,13 +332,13 @@ export class BridgeView {
       context.stroke();
     }
     // 출발 띠 (숨은 2줄): 조금 어둡게, 아래에 경계선. 여기까지 쌓이면 그 구역은 비워진다
-    context.fillStyle = 'rgba(0,0,0,0.35)';
+    context.fillStyle = THEME.spawnShade;
     context.fillRect(board.x, board.y, board.width, hidden * cell);
-    context.fillStyle = 'rgba(255,255,255,0.16)';
+    context.fillStyle = THEME.spawnLine;
     context.fillRect(board.x, board.y + hidden * cell - 1, board.width, 2);
     // 구역 경계 (점선)과 아래 색 띠
     context.setLineDash([4, 6]);
-    context.strokeStyle = 'rgba(255,255,255,0.12)';
+    context.strokeStyle = THEME.line;
     for (const other of game.clients) {
       if (other.zone.start === 0) continue;
       context.beginPath();
@@ -367,7 +366,7 @@ export class BridgeView {
     for (const effect of this.effects) {
       const p = (this.time - effect.start) / (effect.until - effect.start);
       if (effect.kind === 'flash') {
-        context.fillStyle = `rgba(255,255,255,${0.75 * (1 - p)})`;
+        context.fillStyle = withAlpha(THEME.flash, 0.75 * (1 - p));
         for (const row of effect.rows) context.fillRect(board.x, cellY(row), board.width, cell);
       } else if (effect.kind === 'landed') {
         context.strokeStyle = withAlpha(effect.color, 1 - p);
@@ -472,7 +471,7 @@ export class BridgeView {
     const barTop = y + cell * 0.3;
     const barHeight = gaugeTop + gaugeHeight - barTop - cell * 1.6;
     const context = painter.context;
-    painter.roundRect(barX, barTop, barWidth, barHeight, cell * 0.3, 'rgba(255,255,255,0.07)');
+    painter.roundRect(barX, barTop, barWidth, barHeight, cell * 0.3, THEME.track);
     const shown = clamp(gear, 0, 1);
     const color = gear >= 0.85 ? THEME.good : gear >= 0.55 ? THEME.warn : THEME.danger;
     if (shown > 0.01) painter.roundRect(barX, barTop + barHeight * (1 - shown), barWidth, barHeight * shown, cell * 0.3, color);
@@ -583,7 +582,7 @@ export class BridgeView {
 
   drawOverlay(painter, { board, cell }, overlay) {
     const context = painter.context;
-    context.fillStyle = 'rgba(6,9,13,0.78)';
+    context.fillStyle = withAlpha(THEME.scrim, 0.78);
     context.fillRect(board.x, board.y, board.width, board.height);
     const centerX = board.x + board.width / 2;
     let y = board.y + board.height * 0.32;
@@ -609,7 +608,7 @@ export class BridgeView {
     painter.unit = layout.cell;
     const context = painter.context;
     const fade = clamp((t - 0.8) / 0.6, 0, 1);
-    context.fillStyle = `rgba(6,9,13,${0.75 * fade})`;
+    context.fillStyle = withAlpha(THEME.scrim, 0.75 * fade);
     context.fillRect(0, 0, screen.width, screen.height);
     context.globalAlpha = fade;
     painter.text(`${this.game.meters()} m`, screen.width / 2, screen.height * 0.48, { size: 3, display: true, align: 'center', color: THEME.text, glow: THEME.accent });

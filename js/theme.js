@@ -10,9 +10,10 @@ export const THEMES = [
 
 export const themeById = (id) => THEMES.find((theme) => theme.id === id) || THEMES[0];
 
-export function applyTheme(id) {
+// scene: 게임 화면 바탕. 'light' = 메뉴와 같은 색 (기본), 'dark' = 어두운 장면을 가진 모드 (레이드)
+export function applyTheme(id, scene = 'light') {
   const theme = themeById(id);
   document.documentElement.dataset.theme = theme.id;
-  setCanvasTheme(theme.id);
+  setCanvasTheme(theme.id, scene);
   return theme.id;
 }

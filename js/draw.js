@@ -28,6 +28,23 @@ export const THEME = {
   warn: '#ffb020',   // 주의
   danger: '#ff3b5c', // 위험
   accent: '#22e5ff', // 기본 강조
+  // 바탕과 면 (테마마다 바뀐다. 여기 값 = 기본 테마)
+  bgTop: '#0e151d', bgBottom: '#070a0e',      // 화면 바탕 그라데이션
+  sceneLine: '#22e5ff', sceneMark: '#ffffff', // 바탕의 원근 격자·지평선 / 사선 장식·속도 선
+  boardFrame: 'rgba(8,12,17,0.92)',           // 보드 받침
+  spawnShade: 'rgba(0,0,0,0.35)', spawnLine: 'rgba(255,255,255,0.16)', // 출발 띠와 그 경계선
+  flash: '#ffffff',                           // 줄 지우기 빛
+  line: 'rgba(255,255,255,0.12)',             // 가는 구분선
+  track: 'rgba(255,255,255,0.07)',            // 막대 바탕, 구분선
+  faint: 'rgba(255,255,255,0.03)',            // 아주 옅은 줄무늬
+  scrim: '#06090d',                           // 보드를 덮는 막 (투명도는 쓰는 곳에서)
+  strong: '#ffffff',                          // 눈에 띄는 표시 (내 카드 테두리, 바퀴 빛)
+  crowd: '#bec8d4', silver: '#d6dee8',        // 레이스: 다른 선수 점, 2위
+  road: '#243142',                            // 레이스: 길
+  rail: '#1a232e', hanger: 'rgba(255,255,255,0.18)', idle: 'rgba(255,255,255,0.25)', // 컨베이어 레일·받침·멈춤 표시
+  deepTop: '#101a2a', deepBottom: '#06090d',  // 다리: 화면 바탕
+  skyTop: '#1b2d4a', skyBottom: '#0d1522', hills: '#16233a', // 다리: 하늘과 먼 산
+  chasmTop: '#05070b', chasmBottom: '#000000', rock: '#2a3340', rockTop: '#3a4a5c', // 다리: 낭떠러지와 절벽
 };
 
 // 라틴 글자·숫자는 Chakra Petch, 한글은 Noto Sans KR 로 넘어간다
@@ -40,31 +57,61 @@ export const FONTS = { hud: HUD_FONT, body: BODY_FONT };
 // block: bevel (깎은 면) | flat (평평 + 윗줄) | toy (둥근 플라스틱 + 테두리). glow: 글자 빛 번짐. ink: 테두리·글자 외곽선 색 (없으면 안 그림)
 export const LOOK = { shape: 'chamfer', block: 'bevel', glow: true, ink: null, italic: true };
 
-// 화면 테마 (js/theme.js 가 고른다). 기본 = 방송 HUD (위 값). 게임판 둘레는 어느 테마나 어둡게 둔다:
-// 모드 파일들이 흰 글씨를 직접 쓰기 때문
+// 화면 테마 (js/theme.js 가 고른다). 기본 = 방송 HUD (위 값).
+// 테마마다 바탕이 둘: light = 메뉴와 같은 색 (레이스, 다리), dark = 어두운 장면 위 (레이드: 우주 장면이 어둡고 그 위 글씨가 희다).
+// 기본 테마는 둘 다 지금 값 그대로.
 const BASE = { theme: { ...THEME }, pieces: { ...PIECE_COLORS }, fonts: { ...FONTS }, look: { ...LOOK } };
+const PRO_PIECES = { I: '#2bb8e8', O: '#ffbf1f', T: '#9b5cf6', S: '#22c55e', Z: '#f43f5e', J: '#2e7cf6', L: '#ff8a3d' };
+const TOY_PIECES = { I: '#34c7ff', O: '#ffd23f', T: '#b46bff', S: '#5fdc4a', Z: '#ff4f5e', J: '#3f7bff', L: '#ff9a2e' };
+const PRO_LOOK = { shape: 'sharp', block: 'flat', glow: false };
+const TOY_LOOK = { shape: 'round', block: 'toy', glow: false, ink: '#1b2433', italic: false };
 const CANVAS_THEMES = {
-  broadcast: {},
-  // 클린 프로: 짙은 회색, 빨간 강조 하나, 빛 번짐 없음, 평평한 블록
+  broadcast: { light: {}, dark: {} },
   pro: {
-    theme: { background: '#121417', panel: 'rgba(26, 29, 34, 0.97)', panelEdge: 'rgba(255, 255, 255, 0.10)', boardBackground: '#0c0e11',
-      grid: 'rgba(255, 255, 255, 0.04)', text: '#f2f2ee', quiet: '#8a919c', good: '#2fd47a', warn: '#ffb020', danger: '#ff2e4d', accent: '#ff2e4d' },
-    pieces: { I: '#2bb8e8', O: '#ffbf1f', T: '#9b5cf6', S: '#22c55e', Z: '#f43f5e', J: '#2e7cf6', L: '#ff8a3d' },
-    look: { shape: 'sharp', block: 'flat', glow: false },
+    // 클린 프로 (밝은 바탕): 메뉴와 같은 따뜻한 밝은 회색, 흰 패널과 흰 보드, 검은 글씨, 빨간 강조 하나
+    light: {
+      theme: { background: '#ecece7', panel: '#ffffff', panelEdge: 'rgba(17,20,24,0.14)', boardBackground: '#ffffff', grid: 'rgba(17,20,24,0.07)',
+        text: '#111418', quiet: '#6b7380', good: '#0f9d58', warn: '#e08a00', danger: '#e11d3f', accent: '#ff2e4d',
+        bgTop: '#f4f4f1', bgBottom: '#e3e3dd', sceneLine: '#111418', sceneMark: '#111418', boardFrame: '#ffffff',
+        spawnShade: 'rgba(17,20,24,0.05)', spawnLine: 'rgba(17,20,24,0.25)', flash: '#c8ccd2', line: 'rgba(17,20,24,0.14)',
+        track: 'rgba(17,20,24,0.08)', faint: 'rgba(17,20,24,0.035)', scrim: '#f4f4f1', strong: '#111418', crowd: '#8a919c', silver: '#8a95a3',
+        road: '#d4d4cd', rail: '#c9c9c2', hanger: 'rgba(17,20,24,0.2)', idle: 'rgba(17,20,24,0.25)',
+        deepTop: '#f4f4f1', deepBottom: '#e3e3dd', skyTop: '#dfe7ef', skyBottom: '#f4f4f1', hills: '#c6cfd9',
+        chasmTop: '#9aa3ad', chasmBottom: '#5d6570', rock: '#6b7380', rockTop: '#8a919c' },
+      pieces: PRO_PIECES, look: PRO_LOOK,
+    },
+    // 클린 프로 (어두운 장면): 짙은 회색 패널, 빨간 강조, 빛 번짐 없음
+    dark: {
+      theme: { background: '#121417', panel: 'rgba(26, 29, 34, 0.97)', panelEdge: 'rgba(255, 255, 255, 0.10)', boardBackground: '#0c0e11',
+        grid: 'rgba(255, 255, 255, 0.04)', text: '#f2f2ee', quiet: '#8a919c', good: '#2fd47a', warn: '#ffb020', danger: '#ff2e4d', accent: '#ff2e4d' },
+      pieces: PRO_PIECES, look: PRO_LOOK,
+    },
   },
-  // 블록 장난감: 파란 하늘, 남색 패널, 굵은 테두리, 테두리 글자, 둥근 플라스틱 블록
   chunky: {
-    theme: { background: '#2f7fe0', panel: '#24365a', panelEdge: '#1b2433', boardBackground: '#1f2b44',
-      grid: 'rgba(255, 255, 255, 0.05)', text: '#ffffff', quiet: '#b9c6dd', good: '#5fe36d', warn: '#ffd23f', danger: '#ff5a5f', accent: '#ffd23f' },
-    pieces: { I: '#34c7ff', O: '#ffd23f', T: '#b46bff', S: '#5fdc4a', Z: '#ff4f5e', J: '#3f7bff', L: '#ff9a2e' },
-    fonts: { hud: TOY_FONT, body: TOY_FONT },
-    look: { shape: 'round', block: 'toy', glow: false, ink: '#1b2433', italic: false },
+    // 블록 장난감 (밝은 바탕): 파란 하늘, 흰 패널과 하늘빛 보드, 남색 글씨와 굵은 테두리, 낮의 다리 장면
+    light: {
+      theme: { background: '#4aa8ff', panel: '#ffffff', panelEdge: '#1b2433', boardBackground: '#eaf6ff', grid: 'rgba(27,36,51,0.08)',
+        text: '#1b2433', quiet: '#5a6680', good: '#23a83a', warn: '#f08c00', danger: '#ff4f5e', accent: '#2c7fe0',
+        bgTop: '#5cbcff', bgBottom: '#b8ecff', sceneLine: '#ffffff', sceneMark: '#ffffff', boardFrame: '#ffffff',
+        spawnShade: 'rgba(27,36,51,0.06)', spawnLine: 'rgba(27,36,51,0.3)', flash: '#ffd23f', line: 'rgba(27,36,51,0.18)',
+        track: 'rgba(27,36,51,0.1)', faint: 'rgba(27,36,51,0.04)', scrim: '#eaf6ff', strong: '#1b2433', crowd: '#8a95a3', silver: '#8a95a3',
+        road: '#ffffff', rail: '#5a6680', hanger: 'rgba(27,36,51,0.35)', idle: 'rgba(27,36,51,0.3)',
+        deepTop: '#5cbcff', deepBottom: '#b8ecff', skyTop: '#5cbcff', skyBottom: '#c9f0ff', hills: '#6ccf8a',
+        chasmTop: '#2c7fe0', chasmBottom: '#1b4c99', rock: '#a0703f', rockTop: '#5fdc4a' },
+      pieces: TOY_PIECES, fonts: { hud: TOY_FONT, body: TOY_FONT }, look: TOY_LOOK,
+    },
+    // 블록 장난감 (어두운 장면): 남색 패널, 노란 강조, 흰 테두리 글자
+    dark: {
+      theme: { background: '#2f7fe0', panel: '#24365a', panelEdge: '#1b2433', boardBackground: '#1f2b44',
+        grid: 'rgba(255, 255, 255, 0.05)', text: '#ffffff', quiet: '#b9c6dd', good: '#5fe36d', warn: '#ffd23f', danger: '#ff5a5f', accent: '#ffd23f' },
+      pieces: TOY_PIECES, fonts: { hud: TOY_FONT, body: TOY_FONT }, look: TOY_LOOK,
+    },
   },
 };
 
-// THEME·PIECE_COLORS·FONTS·LOOK 을 제자리에서 바꾼다 (가져다 쓰는 곳은 그대로 새 값을 본다)
-export function setCanvasTheme(id) {
-  const chosen = CANVAS_THEMES[id] || CANVAS_THEMES.broadcast;
+// THEME·PIECE_COLORS·FONTS·LOOK 을 제자리에서 바꾼다 (가져다 쓰는 곳은 그대로 새 값을 본다). scene: 'light' | 'dark'
+export function setCanvasTheme(id, scene = 'light') {
+  const chosen = (CANVAS_THEMES[id] || CANVAS_THEMES.broadcast)[scene === 'dark' ? 'dark' : 'light'];
   Object.assign(THEME, BASE.theme, chosen.theme);
   Object.assign(PIECE_COLORS, BASE.pieces, chosen.pieces);
   Object.assign(FONTS, BASE.fonts, chosen.fonts);
@@ -179,6 +226,8 @@ export class Painter {
       context.strokeStyle = LOOK.ink;
       context.lineWidth = Math.max(2, size * this.unit * 0.22);
       context.strokeText(words, x, y);
+      // 외곽선과 같은 진한 글씨는 흰 글씨로 (밝은 바탕의 큰 숫자: 흰 글씨 + 남색 외곽선)
+      if (color === THEME.text && color === LOOK.ink) color = '#ffffff';
     }
     context.fillStyle = color;
     context.fillText(words, x, y);
@@ -209,13 +258,13 @@ export class Painter {
     if (!title) return rect.y + unit * 0.5;
     this.label(title, rect.x + unit * 0.5, rect.y + unit * 0.85, { color: LOOK.shape === 'round' ? accent : THEME.quiet, size: 0.45 });
     // 제목 밑 가는 선
-    this.context.fillStyle = 'rgba(255,255,255,0.07)';
+    this.context.fillStyle = THEME.track;
     this.context.fillRect(rect.x + unit * 0.5, rect.y + unit * 1.1, rect.width - unit, 1);
     return rect.y + unit * 1.45;
   }
 
   // 가로 막대 (각진 끝). ticks = 표시할 위치(0~1) 목록
-  bar(rect, ratio, color, { ticks = [], background = 'rgba(255,255,255,0.07)' } = {}) {
+  bar(rect, ratio, color, { ticks = [], background = THEME.track } = {}) {
     const context = this.context;
     const filled = Math.max(0, Math.min(1, ratio)) * rect.width;
     if (LOOK.shape === 'round') {
@@ -252,7 +301,7 @@ export class Painter {
   }
 
   // 케이던스 게이지: 칸으로 나뉜 막대, 0 ~ 1.6×목표. zone = [낮은 비율, 높은 비율] (목표 대비)
-  gauge(rect, rpm, targetRpm, { zone = null, zoneColor = 'rgba(184,255,61,0.25)', label = true } = {}) {
+  gauge(rect, rpm, targetRpm, { zone = null, zoneColor = withAlpha(THEME.good, 0.25), label = true } = {}) {
     const context = this.context;
     const maxRpm = targetRpm * 1.6;
     const segments = 16;
@@ -270,7 +319,7 @@ export class Painter {
     for (let segment = 0; segment < segments; segment++) {
       const x = rect.x + segment * (segmentWidth + gap);
       const amount = Math.max(0, Math.min(1, lit - segment));
-      context.fillStyle = 'rgba(255,255,255,0.07)';
+      context.fillStyle = THEME.track;
       context.fillRect(x, rect.y, segmentWidth, rect.height);
       if (amount > 0) {
         context.globalAlpha = 0.35 + amount * 0.65;
@@ -313,6 +362,10 @@ export class Painter {
       context.fillRect(left, top, side, side);
       context.fillStyle = 'rgba(255,255,255,0.28)';
       context.fillRect(left, top, side, Math.max(1, size * 0.08));
+      // 흰 보드에서도 칸이 갈리도록 옅은 테두리
+      context.strokeStyle = 'rgba(0,0,0,0.18)';
+      context.lineWidth = 1;
+      context.strokeRect(left + 0.5, top + 0.5, side - 1, side - 1);
       context.globalAlpha = 1;
       return;
     }

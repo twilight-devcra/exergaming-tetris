@@ -268,7 +268,7 @@ export class RaceSupply extends ConveyorSupply {
       this.lap = lap;
       this.lapStartedAt = game.elapsed;
       this.lapFlashAt = game.elapsed;
-      this.rings.push({ meters: lap * RaceSupply.LAP_METERS, color: '#ffffff', at: game.elapsed, big: true });
+      this.rings.push({ meters: lap * RaceSupply.LAP_METERS, color: THEME.strong, at: game.elapsed, big: true });
       this.banner(`${lap + 1}바퀴째!`, `${lap}바퀴째 기록  ${lapSeconds.toFixed(1)}초`, THEME.accent);
     }
     this.rings = this.rings.filter((ring) => game.elapsed - ring.at < 0.9);
@@ -412,13 +412,13 @@ export class RaceSupply extends ConveyorSupply {
       const column = index % 2;
       const x = left + column * (columnWidth + gap) + (1 - enter) * unit * 5;
       const cardY = y + Math.floor(index / 2) * rowStep + (column * rowStep) / 2;
-      const color = rider.me ? THEME.accent : rider.rival ? rider.color : 'rgba(190,200,212,0.5)';
+      const color = rider.me ? THEME.accent : rider.rival ? rider.color : withAlpha(THEME.crowd, 0.5);
       context.globalAlpha = enter;
       painter.chamfer(x, cardY, columnWidth, cardHeight, unit * 0.35, rider.me ? withAlpha(THEME.accent, 0.16) : THEME.panel,
         rider.me || rider.rival ? color : THEME.panelEdge, rider.me || rider.rival ? 1.5 : 1);
       if (rider.me && age < 0.6) {
         context.globalAlpha = 1 - age / 0.6;
-        painter.chamfer(x - 3, cardY - 3, columnWidth + 6, cardHeight + 6, unit * 0.4, null, '#ffffff', 2);
+        painter.chamfer(x - 3, cardY - 3, columnWidth + 6, cardHeight + 6, unit * 0.4, null, THEME.strong, 2);
         context.globalAlpha = enter;
       }
       const middle = cardY + cardHeight / 2;
@@ -517,7 +517,7 @@ export class RaceSupply extends ConveyorSupply {
     }
     y += unit * 2.6;
 
-    const podium = [THEME.warn, '#d6dee8', '#d9925a'];
+    const podium = [THEME.warn, THEME.silver, '#d9925a'];
     const myMeters = Math.floor(this.distance);
     rows.forEach((row, index) => {
       const age = t - revealAt(index);
@@ -529,14 +529,14 @@ export class RaceSupply extends ConveyorSupply {
       if (row.me) {
         painter.slant(x, rowY + unit * 0.08, width, rowHeight - unit * 0.16, withAlpha(THEME.accent, 0.22), 0.15);
       } else if (index % 2 === 0) {
-        context.fillStyle = 'rgba(255,255,255,0.03)';
+        context.fillStyle = THEME.faint;
         context.fillRect(x, rowY + unit * 0.08, width, rowHeight - unit * 0.16);
       }
       const base = rowY + rowHeight * 0.68;
       painter.text(`${index + 1}`, x + unit * 0.9, base, { size: 0.6, display: true, align: 'right', color: podium[index] || THEME.quiet });
       context.beginPath();
       context.arc(x + unit * 1.4, base - unit * 0.17, unit * (row.me ? 0.15 : 0.12), 0, Math.PI * 2);
-      context.fillStyle = row.me ? THEME.accent : row.rival ? row.color : 'rgba(190,200,212,0.6)';
+      context.fillStyle = row.me ? THEME.accent : row.rival ? row.color : withAlpha(THEME.crowd, 0.6);
       context.fill();
       painter.text(row.label, x + unit * 1.8, base, { size: 0.5, weight: 700, hud: true, color: row.rival ? row.color : THEME.text });
       painter.label(row.classTag, x + unit * 7.4, base - 1, { size: 0.34 });
@@ -607,7 +607,7 @@ export class RaceSupply extends ConveyorSupply {
     const edgeColor = hazard > 0.6 ? THEME.danger : hazard > 0.3 ? THEME.warn : THEME.accent;
     // 길: 어두운 띠 + 양쪽 가는 선 (구간이 험할수록 붉게)
     context.lineJoin = 'miter';
-    context.strokeStyle = '#243142';
+    context.strokeStyle = THEME.road;
     context.lineWidth = unit * 0.34;
     context.strokeRect(loop.x, loop.y, loop.width, loop.height);
     context.strokeStyle = withAlpha(edgeColor, 0.75);
@@ -648,12 +648,12 @@ export class RaceSupply extends ConveyorSupply {
         const fraction = head - i * 0.012;
         if (fraction < 0) break;
         context.globalAlpha = (1 - i / 28) * (1 - Math.max(0, lapAge - 0.8) / 0.4);
-        dot(this.lap * RaceSupply.LAP_METERS + fraction * RaceSupply.LAP_METERS, unit * (0.2 - i * 0.005), '#ffffff');
+        dot(this.lap * RaceSupply.LAP_METERS + fraction * RaceSupply.LAP_METERS, unit * (0.2 - i * 0.005), THEME.strong);
       }
       context.globalAlpha = 1;
     }
     const riders = this.shownRiders();
-    for (const rider of riders.filter((item) => !item.rival)) dot(rider.meters, unit * 0.16, 'rgba(190,200,212,0.7)');
+    for (const rider of riders.filter((item) => !item.rival)) dot(rider.meters, unit * 0.16, withAlpha(THEME.crowd, 0.7));
     for (const rider of riders.filter((item) => item.rival)) dot(rider.meters, unit * 0.22, rider.color, '#0b1016');
     // 부스트 중이면 내 점 뒤에 >>> 표시 (진행 방향을 가리키고, 앞으로 흐른다. 세기만큼 진하다)
     if (this.boost > 0.3 && this.crash <= 0) {
@@ -693,7 +693,7 @@ export class RaceSupply extends ConveyorSupply {
     for (const ring of this.rings) {
       const age = (now - ring.at) / 0.9;
       const [x, y] = this.pointOnLoop(loop, ring.meters);
-      context.strokeStyle = withAlpha(ring.color === '#ffffff' ? '#ffffff' : ring.color, 1 - age);
+      context.strokeStyle = withAlpha(ring.color, 1 - age);
       context.lineWidth = ring.big ? 4 : 3;
       context.beginPath();
       context.arc(x, y, unit * (0.3 + age * (ring.big ? 2.6 : 1.6)), 0, Math.PI * 2);
@@ -753,14 +753,14 @@ export class RaceSupply extends ConveyorSupply {
         const fromY = y;
         x += nx * height * 1.15;
         y += ny * height * 1.15;
-        context.strokeStyle = ahead.rival ? ahead.color : '#d6dee8';
+        context.strokeStyle = ahead.rival ? ahead.color : THEME.silver;
         context.lineWidth = 1.5;
         context.beginPath();
         context.moveTo(fromX, fromY);
         context.lineTo(x, y);
         context.stroke();
       }
-      tag(x, y, words, ahead.rival ? ahead.color : '#d6dee8', '#06090d');
+      tag(x, y, words, ahead.rival ? ahead.color : THEME.silver, '#06090d');
     }
     context.shadowColor = THEME.accent;
     context.shadowBlur = unit * 0.4 * pulse;
@@ -802,7 +802,7 @@ export class RaceSupply extends ConveyorSupply {
     }
     cursorY += unit * 2.9;
 
-    context.fillStyle = 'rgba(255,255,255,0.07)';
+    context.fillStyle = THEME.track;
     context.fillRect(left, cursorY, innerWidth, 1);
     cursorY += unit * 0.6;
     painter.label(this.course.name, left, cursorY);
@@ -832,7 +832,7 @@ export class RaceSupply extends ConveyorSupply {
     cursorY += unit * 0.9;
 
     // 순위: 길 위 라이더의 순서와 바퀴 (거리 숫자 대신 순서만). 색 표시가 길 위 점의 범례가 된다
-    context.fillStyle = 'rgba(255,255,255,0.07)';
+    context.fillStyle = THEME.track;
     context.fillRect(left, cursorY, innerWidth, 1);
     cursorY += unit * 0.65;
     const lap = Math.floor(this.distance / RaceSupply.LAP_METERS) + 1;
@@ -855,7 +855,7 @@ export class RaceSupply extends ConveyorSupply {
       const y = current + (target - current) * Math.min(1, frameSeconds * 9);
       this.rowY.set(row.id, y);
       const cursorY = y;
-      const color = row.me ? THEME.accent : row.rival ? row.color : 'rgba(190,200,212,0.7)';
+      const color = row.me ? THEME.accent : row.rival ? row.color : withAlpha(THEME.crowd, 0.7);
       if (row.me) {
         context.fillStyle = changeAge < 1 ? withAlpha(changeColor, 0.35 * (1 - changeAge) + 0.14) : withAlpha(THEME.accent, 0.14);
         context.fillRect(left - unit * 0.15, cursorY - unit * 0.45, innerWidth + unit * 0.3, unit * 0.6);
@@ -872,7 +872,7 @@ export class RaceSupply extends ConveyorSupply {
     cursorY = listTop + rows.length * unit * 0.6 + unit * 0.55;
 
     // 블록 공급
-    context.fillStyle = 'rgba(255,255,255,0.07)';
+    context.fillStyle = THEME.track;
     context.fillRect(left, cursorY, innerWidth, 1);
     cursorY += unit * 0.7;
     const full = this.stock >= PieceSupply.STOCK_CAP;
