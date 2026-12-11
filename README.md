@@ -35,6 +35,8 @@ The simulator panel (top left) is on by default. You can switch it off in 설정
 
 ## Modes
 
+The screen theme is also chosen in 설정 → 게임 방식 → 화면 테마: **기본** (the dark e-sports HUD), **클린 프로** (light menus, one red accent, no glow) or **블록 장난감** (thick outlines, pressable buttons, outlined text; meant for the co-op modes). Menus are themed in `css/themes.css` via `<html data-theme>`; the canvas follows `setCanvasTheme` in `js/draw.js`. Each mode's own scenery (the raid ship, the 다리 cliff) keeps its art in every theme.
+
 Choose the mode in 설정 → 게임 방식. 설정 has four tabs (게임 방식, 페달, 레이드, 기록), and every number has a slider next to its input box. Each is one file in `js/variants/`, with its tuning constants at the bottom.
 
 Both modes run on the same piece-supply rules: pedaling builds the next piece (`v3-supply.js`, at most 3 ready), and pieces travel to the drop point along an overhead strip that moves faster the harder you pedal (`v3c-conveyor.js`). A piece enters only once it arrives. These two files are base classes now, not modes of their own.

@@ -1,5 +1,6 @@
 // 캔버스 그리기 도구와 색. 그림은 모두 코드로 그린다 (이미지 파일 없음).
-// 스타일: e스포츠 HUD. 어두운 바탕, 모서리를 깎은 패널, 가는 선, 상태마다 네온 색 하나.
+// 기본 스타일: e스포츠 HUD. 어두운 바탕, 모서리를 깎은 패널, 가는 선, 상태마다 네온 색 하나.
+// 다른 화면 테마 (클린 프로, 블록 장난감) 는 setCanvasTheme 이 아래 값과 모양을 바꾼다.
 import { pieceCells } from './engine.js';
 
 // 블록 색 (이 게임만의 색. 공식 가이드라인 색 배정과 다르다)
@@ -32,6 +33,43 @@ export const THEME = {
 // 라틴 글자·숫자는 Chakra Petch, 한글은 Noto Sans KR 로 넘어간다
 const HUD_FONT = '"Chakra Petch", "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif';
 const BODY_FONT = '"Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif';
+const TOY_FONT = '"Jua", "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif';
+export const FONTS = { hud: HUD_FONT, body: BODY_FONT };
+
+// 그리는 모양. shape: chamfer (두 모서리를 깎음) | sharp (오른쪽 아래만 깎음) | round (둥근 모서리 + 굵은 테두리)
+// block: bevel (깎은 면) | flat (평평 + 윗줄) | toy (둥근 플라스틱 + 테두리). glow: 글자 빛 번짐. ink: 테두리·글자 외곽선 색 (없으면 안 그림)
+export const LOOK = { shape: 'chamfer', block: 'bevel', glow: true, ink: null, italic: true };
+
+// 화면 테마 (js/theme.js 가 고른다). 기본 = 방송 HUD (위 값). 게임판 둘레는 어느 테마나 어둡게 둔다:
+// 모드 파일들이 흰 글씨를 직접 쓰기 때문
+const BASE = { theme: { ...THEME }, pieces: { ...PIECE_COLORS }, fonts: { ...FONTS }, look: { ...LOOK } };
+const CANVAS_THEMES = {
+  broadcast: {},
+  // 클린 프로: 짙은 회색, 빨간 강조 하나, 빛 번짐 없음, 평평한 블록
+  pro: {
+    theme: { background: '#121417', panel: 'rgba(26, 29, 34, 0.97)', panelEdge: 'rgba(255, 255, 255, 0.10)', boardBackground: '#0c0e11',
+      grid: 'rgba(255, 255, 255, 0.04)', text: '#f2f2ee', quiet: '#8a919c', good: '#2fd47a', warn: '#ffb020', danger: '#ff2e4d', accent: '#ff2e4d' },
+    pieces: { I: '#2bb8e8', O: '#ffbf1f', T: '#9b5cf6', S: '#22c55e', Z: '#f43f5e', J: '#2e7cf6', L: '#ff8a3d' },
+    look: { shape: 'sharp', block: 'flat', glow: false },
+  },
+  // 블록 장난감: 파란 하늘, 남색 패널, 굵은 테두리, 테두리 글자, 둥근 플라스틱 블록
+  chunky: {
+    theme: { background: '#2f7fe0', panel: '#24365a', panelEdge: '#1b2433', boardBackground: '#1f2b44',
+      grid: 'rgba(255, 255, 255, 0.05)', text: '#ffffff', quiet: '#b9c6dd', good: '#5fe36d', warn: '#ffd23f', danger: '#ff5a5f', accent: '#ffd23f' },
+    pieces: { I: '#34c7ff', O: '#ffd23f', T: '#b46bff', S: '#5fdc4a', Z: '#ff4f5e', J: '#3f7bff', L: '#ff9a2e' },
+    fonts: { hud: TOY_FONT, body: TOY_FONT },
+    look: { shape: 'round', block: 'toy', glow: false, ink: '#1b2433', italic: false },
+  },
+};
+
+// THEME·PIECE_COLORS·FONTS·LOOK 을 제자리에서 바꾼다 (가져다 쓰는 곳은 그대로 새 값을 본다)
+export function setCanvasTheme(id) {
+  const chosen = CANVAS_THEMES[id] || CANVAS_THEMES.broadcast;
+  Object.assign(THEME, BASE.theme, chosen.theme);
+  Object.assign(PIECE_COLORS, BASE.pieces, chosen.pieces);
+  Object.assign(FONTS, BASE.fonts, chosen.fonts);
+  Object.assign(LOOK, BASE.look, chosen.look);
+}
 
 // #rrggbb 를 밝게(+) 또는 어둡게(-)
 export function shade(hex, amount) {
@@ -68,17 +106,25 @@ export class Painter {
     }
   }
 
-  // 왼쪽 위·오른쪽 아래 모서리를 깎은 사각형
+  // 왼쪽 위·오른쪽 아래 모서리를 깎은 사각형 (테마에 따라 오른쪽 아래만 깎거나, 둥근 모서리 + 굵은 테두리)
   chamfer(x, y, width, height, cut, fill, stroke = null, lineWidth = 1) {
     const context = this.context;
+    if (LOOK.shape === 'round') {
+      this.roundRect(x, y, width, height, cut * 1.2, fill, stroke && (LOOK.ink || stroke), stroke ? Math.max(lineWidth, 2) : lineWidth);
+      return;
+    }
     cut = Math.min(cut, width / 2, height / 2);
     context.beginPath();
-    context.moveTo(x + cut, y);
+    if (LOOK.shape === 'sharp') {
+      context.moveTo(x, y);
+    } else {
+      context.moveTo(x + cut, y);
+    }
     context.lineTo(x + width, y);
     context.lineTo(x + width, y + height - cut);
     context.lineTo(x + width - cut, y + height);
     context.lineTo(x, y + height);
-    context.lineTo(x, y + cut);
+    if (LOOK.shape !== 'sharp') context.lineTo(x, y + cut);
     context.closePath();
     if (fill) {
       context.fillStyle = fill;
@@ -94,6 +140,10 @@ export class Painter {
   // 기울어진 띠 (평행사변형). 알림·콜아웃 바탕
   slant(x, y, width, height, fill, skew = 0.35) {
     const context = this.context;
+    if (LOOK.shape === 'round') {
+      this.roundRect(x, y, width, height, height * 0.3, fill, LOOK.ink, Math.max(2, height * 0.06));
+      return;
+    }
     const offset = height * skew;
     context.beginPath();
     context.moveTo(x + offset, y);
@@ -114,13 +164,21 @@ export class Painter {
       italic = true;
       weight = 700;
     }
-    context.font = `${italic ? 'italic ' : ''}${weight} ${Math.round(size * this.unit)}px ${hud ? HUD_FONT : BODY_FONT}`;
+    if (!LOOK.italic) italic = false;
+    context.font = `${italic ? 'italic ' : ''}${weight} ${Math.round(size * this.unit)}px ${hud ? FONTS.hud : FONTS.body}`;
     context.textAlign = align;
     context.textBaseline = baseline;
     context.letterSpacing = `${(spacing * this.unit).toFixed(1)}px`;
-    if (glow) {
+    if (glow && LOOK.glow) {
       context.shadowColor = glow;
       context.shadowBlur = this.unit * 0.5;
+    }
+    // 블록 장난감: 큰 글자는 굵은 외곽선을 먼저 그린다
+    if (LOOK.ink && (display || size >= 0.55)) {
+      context.lineJoin = 'round';
+      context.strokeStyle = LOOK.ink;
+      context.lineWidth = Math.max(2, size * this.unit * 0.22);
+      context.strokeText(words, x, y);
     }
     context.fillStyle = color;
     context.fillText(words, x, y);
@@ -137,12 +195,19 @@ export class Painter {
   panel(rect, title, { accent = THEME.accent } = {}) {
     const unit = this.unit;
     const cut = unit * 0.45;
-    this.chamfer(rect.x, rect.y, rect.width, rect.height, cut, THEME.panel, THEME.panelEdge, 1);
-    // 왼쪽 강조 막대
-    this.context.fillStyle = accent;
-    this.context.fillRect(rect.x, rect.y + cut + unit * 0.1, 2.5, unit * 0.9);
+    if (LOOK.shape === 'round') {
+      // 둥근 판 + 아래 진한 띠 (눌리기 전 버튼처럼), 강조색은 제목 글자에
+      this.roundRect(rect.x, rect.y + unit * 0.16, rect.width, rect.height, unit * 0.5, LOOK.ink);
+      this.roundRect(rect.x, rect.y, rect.width, rect.height, unit * 0.5, THEME.panel, LOOK.ink, Math.max(2, unit * 0.1));
+    } else {
+      this.chamfer(rect.x, rect.y, rect.width, rect.height, cut, THEME.panel, THEME.panelEdge, 1);
+      // 강조 막대: 기본은 왼쪽 세로, 클린 프로는 위쪽 가로 탭
+      this.context.fillStyle = accent;
+      if (LOOK.shape === 'sharp') this.context.fillRect(rect.x, rect.y, unit * 1.6, 3);
+      else this.context.fillRect(rect.x, rect.y + cut + unit * 0.1, 2.5, unit * 0.9);
+    }
     if (!title) return rect.y + unit * 0.5;
-    this.label(title, rect.x + unit * 0.5, rect.y + unit * 0.85, { color: THEME.quiet, size: 0.45 });
+    this.label(title, rect.x + unit * 0.5, rect.y + unit * 0.85, { color: LOOK.shape === 'round' ? accent : THEME.quiet, size: 0.45 });
     // 제목 밑 가는 선
     this.context.fillStyle = 'rgba(255,255,255,0.07)';
     this.context.fillRect(rect.x + unit * 0.5, rect.y + unit * 1.1, rect.width - unit, 1);
@@ -152,9 +217,25 @@ export class Painter {
   // 가로 막대 (각진 끝). ticks = 표시할 위치(0~1) 목록
   bar(rect, ratio, color, { ticks = [], background = 'rgba(255,255,255,0.07)' } = {}) {
     const context = this.context;
+    const filled = Math.max(0, Math.min(1, ratio)) * rect.width;
+    if (LOOK.shape === 'round') {
+      // 알약 모양 막대 + 윗줄 하이라이트 + 굵은 테두리
+      const radius = rect.height / 2;
+      this.roundRect(rect.x, rect.y, rect.width, rect.height, radius, background);
+      if (filled > 0) {
+        this.roundRect(rect.x, rect.y, Math.max(filled, rect.height), rect.height, radius, color);
+        context.fillStyle = 'rgba(255,255,255,0.4)';
+        context.fillRect(rect.x + radius * 0.6, rect.y + rect.height * 0.18, Math.max(0, filled - radius * 1.2), Math.max(1, rect.height * 0.18));
+      }
+      this.roundRect(rect.x, rect.y, rect.width, rect.height, radius, null, LOOK.ink, 2);
+      for (const tick of ticks) {
+        context.fillStyle = LOOK.ink;
+        context.fillRect(rect.x + tick * rect.width - 1.5, rect.y - 3, 3, rect.height + 6);
+      }
+      return;
+    }
     context.fillStyle = background;
     context.fillRect(rect.x, rect.y, rect.width, rect.height);
-    const filled = Math.max(0, Math.min(1, ratio)) * rect.width;
     if (filled > 0) {
       context.fillStyle = color;
       context.fillRect(rect.x, rect.y, filled, rect.height);
@@ -210,7 +291,7 @@ export class Painter {
     }
     if (label) {
       this.text(`${Math.round(rpm)}`, rect.x, rect.y + rect.height + this.unit * 0.95, { size: 0.85, hud: true, weight: 700, color });
-      context.font = `700 ${Math.round(0.85 * this.unit)}px ${HUD_FONT}`;
+      context.font = `700 ${Math.round(0.85 * this.unit)}px ${FONTS.hud}`;
       const numberWidth = context.measureText(`${Math.round(rpm)}`).width;
       this.label('페달 속도', rect.x + numberWidth + this.unit * 0.15, rect.y + rect.height + this.unit * 0.95, { color });
       this.label(`목표 ${Math.round(targetRpm)}`, rect.x + rect.width, rect.y + rect.height + this.unit * 0.95, { align: 'right' });
@@ -226,6 +307,33 @@ export class Painter {
     const left = x + inset;
     const top = y + inset;
     const side = size - inset * 2;
+    if (LOOK.block === 'flat') {
+      // 클린 프로: 평평한 면 + 위쪽 밝은 줄 하나
+      context.fillStyle = color;
+      context.fillRect(left, top, side, side);
+      context.fillStyle = 'rgba(255,255,255,0.28)';
+      context.fillRect(left, top, side, Math.max(1, size * 0.08));
+      context.globalAlpha = 1;
+      return;
+    }
+    if (LOOK.block === 'toy') {
+      // 블록 장난감: 둥근 플라스틱 칸 (위 밝은 띠, 아래 어두운 띠, 굵은 테두리)
+      const radius = size * 0.18;
+      const band = Math.max(1.5, size * 0.14);
+      this.roundRect(left, top, side, side, radius, color);
+      context.save();
+      context.beginPath();
+      context.roundRect(left, top, side, side, radius);
+      context.clip();
+      context.fillStyle = 'rgba(255,255,255,0.45)';
+      context.fillRect(left, top, side, band);
+      context.fillStyle = 'rgba(0,0,0,0.25)';
+      context.fillRect(left, top + side - band, side, band);
+      context.restore();
+      this.roundRect(left, top, side, side, radius, null, LOOK.ink, Math.max(1, size * 0.07));
+      context.globalAlpha = 1;
+      return;
+    }
     context.fillStyle = color;
     context.fillRect(left, top, side, side);
     context.fillStyle = 'rgba(255,255,255,0.4)';

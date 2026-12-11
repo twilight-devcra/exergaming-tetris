@@ -8,7 +8,7 @@
 // - 블록 공급: 공장 레일 대신 오른쪽 차원문에서 블록이 만들어져 견인 광선을 타고 투입구로 떠 온다 (규칙은 V3c 그대로).
 // - 배경: 별이 위에서 아래로 흐른다. 페달을 빨리 밟을수록 빨라지고, 목표를 넘으면 가까운 별이 길게 늘어난다.
 import { validBoard } from '../bot-player.js';
-import { THEME, withAlpha, shade } from '../../draw.js';
+import { THEME, FONTS, withAlpha, shade } from '../../draw.js';
 import { RAID, ROW_ATTACKS } from '../boss.js';
 import { HAZARD_COLORS } from '../hazards.js';
 import { SceneTiming } from '../raid-scene.js';
@@ -1221,7 +1221,7 @@ export class SpaceHud extends RaidHud {
       const py = baseY + (Math.random() - 0.5) * jitter;
       context.save();
       context.globalAlpha = fade;
-      context.font = `italic 700 ${Math.round(size * unit)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+      context.font = `italic 700 ${Math.round(size * unit)}px ${FONTS.hud}`;
       context.textAlign = 'center';
       context.lineJoin = 'round';
       context.lineWidth = Math.max(3, size * unit * 0.16);
@@ -1235,7 +1235,7 @@ export class SpaceHud extends RaidHud {
       // 배율 (기절 ×2) 과 내 콤보
       const tag = number.boost === 'stun' ? `×${RAID.STUN_MULTIPLIER}` : mine && number.combo >= 1 ? `${number.combo + 1} 콤보` : '';
       if (tag) {
-        context.font = `italic 700 ${Math.round(size * unit * 0.42)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+        context.font = `italic 700 ${Math.round(size * unit * 0.42)}px ${FONTS.hud}`;
         context.strokeText(tag, px, py + size * unit * 0.5);
         context.fillStyle = color;
         context.fillText(tag, px, py + size * unit * 0.5);

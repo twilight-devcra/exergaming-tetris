@@ -1,7 +1,7 @@
 // 레이드 화면의 바탕 (js/raid/hud/space.js 가 상속한다): 외침, 시계, 연결 끊김, 보관 칸, 체력 막대, 페달 막대, 레이저, 끝 장면.
 // 원칙: 설명 글, 알림 피드, 점수·줄·기록 표, 라벨을 모두 뺀다. 보이는 글은 시계와 짧은 외침(한두 낱말)뿐.
 // - 외침: 단계, 충전(밟아!), 기절, 보호막, 깨짐, 폭주, 네 줄, T-스핀. 보스 공격·도움·팀원 소식은 그림으로만 (raid-scene.js).
-import { THEME, PIECE_COLORS, withAlpha } from '../../draw.js';
+import { THEME, PIECE_COLORS, FONTS, withAlpha } from '../../draw.js';
 import { RAID } from '../boss.js';
 
 const easeOut = (p) => 1 - (1 - Math.max(0, Math.min(1, p))) ** 3;
@@ -96,7 +96,7 @@ export class RaidHud {
     const size = 1.5 * scale * shout.size * pop;
     context.save();
     context.globalAlpha = fade;
-    context.font = `italic 700 ${Math.round(size * unit)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+    context.font = `italic 700 ${Math.round(size * unit)}px ${FONTS.hud}`;
     const width = context.measureText(shout.text).width + unit * 1.4 * scale;
     const height = size * unit * 1.25;
     painter.slant(x - width / 2, y - height / 2, width, height, withAlpha(shout.color, 0.95), 0.2);

@@ -4,6 +4,7 @@ import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
 import { VARIANTS, variantById } from './variants/index.js';
+import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
@@ -61,6 +62,7 @@ const App = {
   lobbyTimer: 0,
 
   init() {
+    this.settings.theme = applyTheme(this.settings.theme);
     this.bindTitle();
     this.bindLogin();
     this.bindLobby();
@@ -433,6 +435,19 @@ const App = {
       };
       options.append(button);
     }
+    const themeOptions = $('#theme-options');
+    for (const theme of THEMES) {
+      const button = document.createElement('button');
+      button.className = 'theme-option';
+      button.dataset.id = theme.id;
+      button.innerHTML = `${theme.title}<span>${theme.note}</span>`
+        + `<span class="theme-swatches">${theme.swatches.map((color) => `<i style="background:${color}"></i>`).join('')}</span>`;
+      button.onclick = () => {
+        this.settings.theme = applyTheme(theme.id);
+        this.saveAndRenderSettings();
+      };
+      themeOptions.append(button);
+    }
     const bandRows = $('#band-rows');
     for (const band of GRADE_BANDS) {
       const row = document.createElement('label');
@@ -569,6 +584,8 @@ const App = {
   renderSettings() {
     document.querySelectorAll('.variant-option').forEach((button) =>
       button.classList.toggle('selected', button.dataset.id === this.settings.variantId));
+    document.querySelectorAll('.theme-option').forEach((button) =>
+      button.classList.toggle('selected', button.dataset.id === this.settings.theme));
     document.querySelectorAll('#band-rows input[type="number"]').forEach((input) => (input.value = this.settings.bands[input.dataset.band][input.dataset.field]));
     for (const field of ['revolutionsPerPiece', 'autoPauseSeconds', 'bridgeTeam', 'bridgeLatencyMs']) {
       $(`#set-${field}`).value = this.settings[field];

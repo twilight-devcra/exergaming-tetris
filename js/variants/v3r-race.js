@@ -11,7 +11,7 @@
 import { clamp } from './base.js';
 import { ConveyorSupply } from './v3c-conveyor.js';
 import { PieceSupply } from './v3-supply.js';
-import { THEME, withAlpha } from '../draw.js';
+import { THEME, FONTS, withAlpha } from '../draw.js';
 import { BOARD_WIDTH, BOARD_HEIGHT } from '../engine.js';
 import { weekStart, gradeLabel } from '../storage.js';
 
@@ -722,7 +722,7 @@ export class RaceSupply extends ConveyorSupply {
     const height = unit * 0.5;
     const size = 0.34;
     const measure = (words) => {
-      context.font = `700 ${Math.round(size * unit)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+      context.font = `700 ${Math.round(size * unit)}px ${FONTS.hud}`;
       return context.measureText(words).width + unit * 0.4;
     };
     // 바깥쪽 방향 (길의 어느 변 위에 있는지로)

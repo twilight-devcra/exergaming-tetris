@@ -14,6 +14,7 @@ export const gradeLabel = (grade) => (grade <= 6 ? `초${grade}` : `중${grade -
 
 export const DEFAULT_SETTINGS = {
   variantId: 'v3r',
+  theme: 'broadcast',         // 화면 테마: broadcast (기본) | pro (클린 프로) | chunky (블록 장난감). js/theme.js
   bands: {
     g12: { targetRpm: 50 },
     g34: { targetRpm: 55 },

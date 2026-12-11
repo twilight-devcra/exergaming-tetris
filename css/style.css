@@ -158,8 +158,10 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 /* 설정 */
 .settings-card { width: min(880px, 96vw); animation: none; }
 .variant-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; }
-.variant-option { text-align: left; font-size: 16px; padding: 10px 16px; clip-path: none; }
-.variant-option span { display: block; font-family: var(--body-font); font-weight: 500; font-size: 12.5px; color: inherit; opacity: 0.75; margin-top: 4px; }
+.variant-option, .theme-option { text-align: left; font-size: 16px; padding: 10px 16px; clip-path: none; }
+.variant-option span, .theme-option span { display: block; font-family: var(--body-font); font-weight: 500; font-size: 12.5px; color: inherit; opacity: 0.75; margin-top: 4px; }
+.theme-option .theme-swatches { display: flex; gap: 4px; margin-top: 8px; opacity: 1; }
+.theme-swatches i { width: 18px; height: 18px; border: 1px solid rgba(127,127,127,0.5); }
 input[type="number"] { font: inherit; font-family: var(--hud-font); width: 90px; padding: 6px 8px; border: 1px solid var(--edge);
   background: #070b10; color: var(--text); }
 input[type="number"]:focus { outline: none; border-color: var(--accent); }

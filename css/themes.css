@@ -1,0 +1,145 @@
+/* 화면 테마 (설정 → 게임 방식 → 화면 테마). 기본(방송 HUD)은 style.css 그대로이고,
+   여기는 <html data-theme="..."> 에 따라 그 위에 얹는 두 테마다. 게임 화면(캔버스)은 js/draw.js 의 setCanvasTheme. */
+
+/* ================= 클린 프로: 같은 각과 글꼴, 밝은 바탕, 빨간 강조 하나, 빛 번짐 없음 ================= */
+:root[data-theme="pro"] {
+  --bg: #f4f4f1; --panel: #ffffff; --edge: rgba(17, 20, 24, 0.14); --text: #111418; --quiet: #6b7380;
+  --accent: #ff2e4d; --good: #0f9d58; --warn: #e08a00; --danger: #e11d3f;
+}
+[data-theme="pro"] .screen { background: linear-gradient(90deg, rgba(244,244,241,0.95), rgba(244,244,241,0.8) 50%, rgba(244,244,241,0.95)); }
+/* 카드: 오른쪽 아래만 깎고, 강조는 위쪽 탭 */
+[data-theme="pro"] .card { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%); backdrop-filter: none; }
+[data-theme="pro"] .card::before { top: 0; width: 56px; height: 4px; }
+[data-theme="pro"] .logo { background: none; color: var(--text); filter: none; }
+[data-theme="pro"] .variant-name { color: var(--text); border-left-color: var(--accent); }
+
+/* 버튼: 테두리만 / 주 버튼은 검은 덩어리 + 오른쪽만 기울어짐, 올리면 빨강 */
+[data-theme="pro"] button { background: transparent; border: 1.5px solid var(--text); clip-path: none; }
+[data-theme="pro"] button:hover:not(:disabled) { background: rgba(17, 20, 24, 0.06); }
+[data-theme="pro"] button.primary { background: var(--text); border-color: var(--text); color: #fff; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+[data-theme="pro"] button.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); }
+[data-theme="pro"] button.big { clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%); }
+[data-theme="pro"] button.ghost { border-color: transparent; }
+[data-theme="pro"] button.danger { border-color: var(--danger); color: var(--danger); }
+[data-theme="pro"] button.selected { background: var(--text) !important; border-color: var(--text) !important; color: #fff !important; }
+[data-theme="pro"] .settings-tabs button { border: none; border-bottom: 3px solid transparent; }
+[data-theme="pro"] .settings-tabs button.selected { background: transparent !important; color: var(--text) !important; border-color: transparent !important; border-bottom-color: var(--accent) !important; }
+[data-theme="pro"] .settings-subtabs button.selected { background: rgba(255, 46, 77, 0.1) !important; border-color: var(--accent) !important; color: var(--text) !important; }
+[data-theme="pro"] .rating .face.selected { background: rgba(15, 157, 88, 0.14) !important; border-color: var(--good) !important; }
+
+/* 대기실·결과 */
+[data-theme="pro"] .raid-code { background: #f6f6f3; }
+[data-theme="pro"] .room-code { color: var(--text); text-shadow: none; font-style: normal; }
+[data-theme="pro"] .room-members li { background: #f3f3f0; }
+[data-theme="pro"] .room-members li.me { background: rgba(255, 46, 77, 0.08); }
+[data-theme="pro"] .result-score { color: var(--text); text-shadow: none; }
+[data-theme="pro"] .result-best.new-best { color: #fff; }
+[data-theme="pro"] .result-detail div, [data-theme="pro"] .difficulty-preview div { background: #f6f6f3; }
+[data-theme="pro"] .standings td, [data-theme="pro"] .standings th { border-bottom-color: rgba(17, 20, 24, 0.08); }
+[data-theme="pro"] .standings tr.mine td { background: rgba(255, 46, 77, 0.08); color: var(--text); }
+[data-theme="pro"] .rank-1 { color: #d39a00; }
+[data-theme="pro"] .rank-2 { color: #8a95a3; }
+[data-theme="pro"] .rank-3 { color: #c26a2e; }
+
+/* 설정 입력 */
+[data-theme="pro"] input[type="number"], [data-theme="pro"] input[type="text"] { background: #fff; }
+[data-theme="pro"] .slider-row, [data-theme="pro"] .slider-list label.check, [data-theme="pro"] .text-row { color: #3b424c; }
+[data-theme="pro"] .slider-row.changed .slider-name, [data-theme="pro"] .slider-row.changed .tune-default,
+[data-theme="pro"] .tuning-foot .tune-summary, [data-theme="pro"] .settings-subtabs button.changed::after { color: #c27c00; }
+[data-theme="pro"] .slider-row.changed input[type="number"] { border-color: #c27c00; }
+[data-theme="pro"] input[type="range"] { background: #dcdcd6; }
+[data-theme="pro"] input[type="range"]::-webkit-slider-thumb { border-color: #fff; }
+[data-theme="pro"] input[type="range"]::-moz-range-thumb { border-color: #fff; }
+[data-theme="pro"] .slider-row.changed input[type="range"]::-webkit-slider-thumb { background: #c27c00; box-shadow: 0 0 0 1px #c27c00; }
+[data-theme="pro"] .simulator { box-shadow: 0 6px 20px rgba(17, 20, 24, 0.12); }
+
+
+/* ================= 블록 장난감: 굵은 테두리, 눌리는 버튼, 테두리 글자 (Jua) ================= */
+:root[data-theme="chunky"] {
+  --bg: #4aa8ff; --panel: #ffffff; --edge: #d7deea; --text: #1b2433; --quiet: #5a6680;
+  --accent: #3ccf4e; --good: #3ccf4e; --warn: #ffb02e; --danger: #ff5a5f;
+  --ink: #1b2433; --sun: #ffd23f; --changed: #d98e00;
+  --hud-font: "Jua", "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif;
+}
+[data-theme="chunky"] .screen { background: linear-gradient(rgba(92, 188, 255, 0.82), rgba(184, 236, 255, 0.82)); }
+/* 카드: 흰 판 + 굵은 테두리 + 아래 진한 띠. 첫 제목은 노란 띠 */
+[data-theme="chunky"] .card { background: #fff; border: 4px solid var(--ink); border-radius: 20px; clip-path: none; box-shadow: 0 8px 0 var(--ink); backdrop-filter: none; }
+[data-theme="chunky"] .card::before { display: none; }
+[data-theme="chunky"] h1, [data-theme="chunky"] h2 { font-family: var(--hud-font); font-weight: 400; letter-spacing: 0; }
+[data-theme="chunky"] h2 { color: #fff; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink); }
+[data-theme="chunky"] h2 small { -webkit-text-stroke: 0; text-shadow: none; color: var(--ink); opacity: 0.7; }
+[data-theme="chunky"] .card > h2:first-child { margin: -28px -34px 18px; padding: 12px 34px 14px; background: var(--sun); border-bottom: 4px solid var(--ink); border-radius: 16px 16px 0 0; }
+[data-theme="chunky"] h3, [data-theme="chunky"] .eyebrow, [data-theme="chunky"] .step-label { font-weight: 400; font-size: 16px; letter-spacing: 0; }
+[data-theme="chunky"] h3::after { height: 3px; background: var(--edge); border-radius: 3px; }
+[data-theme="chunky"] .eyebrow { align-self: flex-start; background: var(--ink); color: var(--sun); padding: 3px 12px; border-radius: 999px; font-size: 14px; }
+[data-theme="chunky"] .logo { font-size: 80px; font-style: normal; letter-spacing: 0; padding: 4px 10px; background: none; color: var(--sun); filter: none;
+  -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 var(--ink); transform: rotate(-4deg); }
+[data-theme="chunky"] .variant-name { font-family: var(--hud-font); font-weight: 400; font-size: 17px; color: var(--ink); background: #e9f5ff;
+  border: 3px solid var(--ink); border-radius: 12px; padding: 4px 12px; }
+[data-theme="chunky"] .variant-name::before { content: "모드 · "; letter-spacing: 0; }
+[data-theme="chunky"] .pedal-row, [data-theme="chunky"] .login-actions, [data-theme="chunky"] .tuning-foot { border-top: 3px dashed var(--edge); }
+[data-theme="chunky"] .login-summary { font-family: var(--hud-font); font-weight: 400; }
+
+/* 버튼: 둥근 덩어리 + 굵은 테두리 + 아래 진한 띠, 누르면 내려앉는다. 색은 --btn 하나로 */
+[data-theme="chunky"] button { --btn: linear-gradient(#5aaeff, #2c7fe0); background: var(--btn); color: #fff; font-family: var(--hud-font); font-weight: 400;
+  border: 3px solid var(--ink); border-radius: 14px; clip-path: none; letter-spacing: 0; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill;
+  box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.45), 0 5px 0 var(--ink); transition: transform 0.06s, box-shadow 0.06s, filter 0.1s; }
+[data-theme="chunky"] button:hover:not(:disabled) { background: var(--btn); filter: brightness(1.08); }
+[data-theme="chunky"] button:active:not(:disabled) { transform: translateY(4px); box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.45), 0 1px 0 var(--ink); }
+[data-theme="chunky"] button:disabled { filter: grayscale(0.8); }
+[data-theme="chunky"] button.primary { --btn: linear-gradient(#5fe36d, #23a83a); }
+[data-theme="chunky"] button.danger { --btn: linear-gradient(#ff7b7f, #e0393f); color: #fff; }
+[data-theme="chunky"] button.big { font-size: 36px; font-style: normal; letter-spacing: 0; padding: 12px 80px; -webkit-text-stroke: 6px var(--ink); }
+[data-theme="chunky"] button.small { font-size: 15px; -webkit-text-stroke: 3px var(--ink); }
+[data-theme="chunky"] button.ghost { --btn: linear-gradient(#f3f6fb, #cfd8e6); color: var(--ink); -webkit-text-stroke: 0; }
+[data-theme="chunky"] #btn-login-go { font-style: normal; }
+[data-theme="chunky"] .choice-grid button, [data-theme="chunky"] .code-pad button { -webkit-text-stroke: 3px var(--ink); }
+[data-theme="chunky"] button.selected { --btn: linear-gradient(#ffe27a, #f5b800); background: var(--btn) !important; border-color: var(--ink) !important; color: var(--ink) !important; -webkit-text-stroke: 0; }
+/* 글이 많은 버튼과 탭은 외곽선 없이 */
+[data-theme="chunky"] .variant-option, [data-theme="chunky"] .theme-option { --btn: #fff; color: var(--ink); -webkit-text-stroke: 0; }
+[data-theme="chunky"] .rating .face { --btn: #fff; -webkit-text-stroke: 0; }
+[data-theme="chunky"] .settings-tabs button { --btn: transparent; border: 0; border-bottom: 4px solid transparent; border-radius: 0; box-shadow: none; color: var(--quiet); -webkit-text-stroke: 0; }
+[data-theme="chunky"] .settings-tabs button:active:not(:disabled) { transform: none; box-shadow: none; }
+[data-theme="chunky"] .settings-tabs button.selected { background: transparent !important; color: var(--ink) !important; border-color: transparent !important; border-bottom-color: var(--sun) !important; }
+[data-theme="chunky"] .settings-subtabs button { --btn: #fff; color: var(--ink); border-radius: 999px; -webkit-text-stroke: 0; box-shadow: 0 3px 0 var(--ink); }
+[data-theme="chunky"] .settings-subtabs button.selected { background: var(--sun) !important; border-color: var(--ink) !important; color: var(--ink) !important; }
+[data-theme="chunky"] .sim-presets button { border-width: 2px; border-radius: 8px; -webkit-text-stroke: 2px var(--ink); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 3px 0 var(--ink); }
+
+/* 대기실 */
+[data-theme="chunky"] .raid-code { background: #fff8d6; border: 3px solid var(--ink); border-radius: 12px; }
+[data-theme="chunky"] .room-code { margin-top: 8px; font-style: normal; color: var(--sun); -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; text-shadow: 0 5px 0 var(--ink); }
+[data-theme="chunky"] .room-members li { background: #f7f9fc; border: 3px solid var(--ink); border-radius: 14px; font-family: var(--hud-font); font-weight: 400; font-size: 17px; }
+[data-theme="chunky"] .room-members li.me { background: #e5fbe6; border-left-color: var(--ink); }
+[data-theme="chunky"] .room-members li span { letter-spacing: 0; font-weight: 400; font-size: 13px; }
+[data-theme="chunky"] .room-difficulty .difficulty-value { font-weight: 400; }
+
+/* 결과 */
+[data-theme="chunky"] .result-card::after { content: "잘했어요!"; font-size: 16px; letter-spacing: 0; color: var(--quiet); }
+[data-theme="chunky"] .result-score { font-style: normal; color: var(--sun); -webkit-text-stroke: 10px var(--ink); paint-order: stroke fill; text-shadow: 0 7px 0 var(--ink); }
+[data-theme="chunky"] .result-best { border: 3px solid var(--ink); border-radius: 999px; letter-spacing: 0; font-weight: 400; }
+[data-theme="chunky"] .result-best.new-best { color: #fff; border-color: var(--ink); clip-path: none; -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+[data-theme="chunky"] .result-detail { gap: 8px; background: transparent; border: 0; }
+[data-theme="chunky"] .result-detail div { background: #eef7ff; border: 3px solid var(--ink); border-radius: 12px; letter-spacing: 0; font-size: 13px; }
+[data-theme="chunky"] .result-detail b { font-weight: 400; }
+[data-theme="chunky"] .standings { font-weight: 400; }
+[data-theme="chunky"] .standings td, [data-theme="chunky"] .standings th { border-bottom: 2px dashed var(--edge); }
+[data-theme="chunky"] .standings th { letter-spacing: 0; font-size: 13px; }
+[data-theme="chunky"] .standings tr.mine td { background: #fff6cc; color: var(--ink); }
+[data-theme="chunky"] .rank { font-style: normal; }
+[data-theme="chunky"] .rank-1 { color: #e0a800; }
+[data-theme="chunky"] .rank-2 { color: #8a95a3; }
+[data-theme="chunky"] .rank-3 { color: #d26f0c; }
+
+/* 설정 입력 */
+[data-theme="chunky"] input[type="number"], [data-theme="chunky"] input[type="text"] { background: #fff; color: var(--ink); border: 3px solid var(--ink); border-radius: 10px; }
+[data-theme="chunky"] .slider-row, [data-theme="chunky"] .slider-list label.check, [data-theme="chunky"] .text-row { color: #3b4660; }
+[data-theme="chunky"] .slider-row.changed .slider-name, [data-theme="chunky"] .slider-row.changed .tune-default,
+[data-theme="chunky"] .tuning-foot .tune-summary, [data-theme="chunky"] .settings-subtabs button.changed::after { color: var(--changed); }
+[data-theme="chunky"] .slider-row.changed input[type="number"] { border-color: var(--changed); }
+[data-theme="chunky"] input[type="range"] { height: 10px; background: #dfe6f0; border: 2px solid var(--ink); border-radius: 999px; }
+[data-theme="chunky"] input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; background: var(--sun); border: 3px solid var(--ink); box-shadow: none; }
+[data-theme="chunky"] input[type="range"]::-moz-range-thumb { background: var(--sun); border: 3px solid var(--ink); }
+[data-theme="chunky"] .slider-row.changed input[type="range"]::-webkit-slider-thumb { background: var(--warn); box-shadow: none; }
+[data-theme="chunky"] .difficulty-preview div { background: #f7f9fc; border: 3px solid var(--ink); border-radius: 12px; }
+[data-theme="chunky"] .simulator { background: #fff; border: 3px solid var(--ink); border-radius: 14px; box-shadow: 0 5px 0 var(--ink); }
+[data-theme="chunky"] .sim-rpm { font-style: normal; }

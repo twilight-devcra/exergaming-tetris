@@ -1,12 +1,12 @@
 // 게임 화면 (캔버스). 가로 화면: 왼쪽(홀드·점수·알림 피드·플레이어 카드) | 보드 | 오른쪽(다음 블록·변형 패널)
 // 스타일: e스포츠 HUD (js/draw.js)
 import { BOARD_WIDTH, BOARD_HEIGHT, HIDDEN_ROWS, pieceCells } from './engine.js';
-import { Painter, PIECE_COLORS, THEME, withAlpha } from './draw.js';
+import { Painter, PIECE_COLORS, THEME, FONTS, withAlpha } from './draw.js';
 
 const SIDE_CELLS = 6.5;
 const GAP_CELLS = 0.75;
 const CLEAR_WORDS = ['', '한 줄', '두 줄', '세 줄', '네 줄!'];
-const CLEAR_COLORS = ['', THEME.text, THEME.accent, THEME.good, THEME.warn];
+const clearColor = (count) => ['', THEME.text, THEME.accent, THEME.good, THEME.warn][count];
 const FEED_SECONDS = 5;
 const FEED_MAX = 5;
 
@@ -77,7 +77,7 @@ export class Renderer {
       if (event.type === 'clear') {
         // 제목: T-스핀이면 "T-스핀 두 줄", 아니면 "두 줄". 부제: 점수와 붙은 보너스 (백투백, 콤보)
         const spinName = event.spin === 'full' ? 'T-스핀' : event.spin === 'mini' ? '미니 T-스핀' : '';
-        const color = event.spin ? PIECE_COLORS.T : CLEAR_COLORS[event.count] || THEME.text;
+        const color = event.spin ? PIECE_COLORS.T : clearColor(event.count) || THEME.text;
         const bonuses = [event.backToBack ? '백투백 ×1.5' : '', event.combo >= 1 ? `${event.combo} 콤보` : ''].filter(Boolean);
         this.effects.push({ kind: 'flash', rows: event.rows, timer: 0.35 });
         this.effects.push({ kind: 'callout', title: spinName ? `${spinName} ${CLEAR_WORDS[event.count].replace('!', '')}` : CLEAR_WORDS[event.count] || '',
@@ -427,7 +427,7 @@ export class Renderer {
     // 제목은 칸 너비에 맞게 줄인다
     const maxWidth = rect.width - cell * 1.1;
     let size = Math.min(0.9, (rect.height / cell) * 0.5);
-    context.font = `italic 700 ${Math.round(size * cell)}px "Chakra Petch", "Noto Sans KR", sans-serif`;
+    context.font = `italic 700 ${Math.round(size * cell)}px ${FONTS.hud}`;
     const measured = context.measureText(effect.title).width;
     if (measured > maxWidth) size *= maxWidth / measured;
     painter.text(effect.title, x + cell * 0.55, rect.y + rect.height * 0.55, { size, display: true, color: '#06090d' });
@@ -452,7 +452,7 @@ export class Renderer {
     let cursorY = painter.panel(statsRect, headline ? headline.label : '점수');
     if (headline) {
       painter.label(headline.unit, right, cursorY + cell * 1.2, { align: 'right', size: 0.5 });
-      context.font = `600 ${Math.round(0.5 * cell)}px "Chakra Petch", sans-serif`;
+      context.font = `600 ${Math.round(0.5 * cell)}px ${FONTS.hud}`;
       const unitWidth = context.measureText(headline.unit).width + cell * 0.2;
       painter.text(headline.value, right - unitWidth, cursorY + cell * 1.2, { size: 1.45, display: true, align: 'right', color: THEME.text });
     } else {
@@ -607,7 +607,7 @@ export class Renderer {
 
   wrapText(words, x, y, maxWidth, size) {
     const context = this.context;
-    context.font = `700 ${Math.round(size * this.cell)}px "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif`;
+    context.font = `700 ${Math.round(size * this.cell)}px ${FONTS.body}`;
     const parts = [];
     let line = '';
     for (const word of words.split(' ')) {

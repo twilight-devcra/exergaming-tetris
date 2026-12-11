@@ -26,7 +26,7 @@ export const SceneTiming = {
   MERGE: 1.0,     // 이 안에 또 맞으면 피해 숫자를 합친다
 };
 // 단계(1 한 줄 … 3 세 줄, 4 거대 광선)마다 내 탄의 색
-export const TIER_COLORS = [THEME.text, '#ffffff', '#7fe8ff', '#ffb020', '#ff5cd6'];
+export const tierColor = (tier) => [THEME.text, '#ffffff', '#7fe8ff', '#ffb020', '#ff5cd6'][tier];
 const easeOut = (p) => 1 - (1 - Math.max(0, Math.min(1, p))) ** 3;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
@@ -169,7 +169,7 @@ export class RaidScene {
     const boost = this.boostNow();
     const fireAt = now + gather + (tier === 4 ? SceneTiming.CONVERGE : 0);
     const hitAt = fireAt + (tier === 4 ? 0.02 : SceneTiming.TRAVEL);
-    const color = boost === 'stun' ? '#ffd23d' : source === 'me' ? TIER_COLORS[tier] : this.memberColor(source);
+    const color = boost === 'stun' ? '#ffd23d' : source === 'me' ? tierColor(tier) : this.memberColor(source);
     this.shots.push({ source, tier, amount, boost, color, combo, rows, start: now, fireAt, hitAt, landed: false, u: null });
   }
 
