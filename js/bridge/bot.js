@@ -1,0 +1,122 @@
+// 다리 봇 팀원: 자기 구역 근처에서 놓을 자리를 골라, 사람 손 빠르기로 옮기고 돌린 뒤 아래 키로 내린다. 페달도 사람처럼 오르내린다.
+// 놓을 자리는 넓은 보드 전체를 보고 매긴다: 낮게, 구멍 없이, 꽉 찬 줄은 크게, 줄을 많이 채울수록 좋게.
+import { BRIDGE, cellsOf, fitsGrid } from './rules.js';
+
+export function bridgePlacements(grid, piece, zone, reach = 3, gaps = 0) {
+  const width = grid[0].length;
+  const from = Math.max(0, zone.start - reach);
+  const to = Math.min(width, zone.end + reach);
+  const found = [];
+  for (let rotation = 0; rotation < (piece.type === 'O' ? 1 : 4); rotation++) {
+    for (let x = from - 3; x < to; x++) {
+      const start = { type: piece.type, rotation, x, y: piece.y };
+      if (!fitsGrid(grid, start) || !reachable(grid, piece, rotation, x)) continue;
+      let y = start.y;
+      while (fitsGrid(grid, { ...start, y: y + 1 })) y++;
+      const cells = cellsOf({ ...start, y });
+      if (cells.some(([cx]) => cx < from || cx >= to)) continue;
+      found.push({ rotation, x, y, value: score(grid, cells, zone, from, to, gaps) });
+    }
+  }
+  return found.sort((a, b) => b.value - a.value);
+}
+
+// 지금 높이에서 돌린 뒤 옆으로 밀어 그 칸까지 갈 수 있는가 (낮게 내려온 블록이 막힌 데를 건너뛰지 않게)
+function reachable(grid, piece, rotation, x) {
+  const rotated = { ...piece, rotation };
+  if (!fitsGrid(grid, rotated)) return rotation === piece.rotation;
+  const step = Math.sign(x - piece.x);
+  for (let at = piece.x; at !== x; at += step) if (!fitsGrid(grid, { ...rotated, x: at + step })) return false;
+  return true;
+}
+
+// 놓은 뒤 이 사람이 보는 구역(양옆 한 칸 더)의 모양을 매긴다: 높이 합, 구멍, 울퉁불퉁, 꽉 찬 줄, 줄이 찬 정도
+function score(grid, cells, zone, from, to, gaps) {
+  const width = grid[0].length;
+  const placed = grid.map((row) => [...row]);
+  for (const [x, y] of cells) if (y >= 0) placed[y][x] = 'X';
+  if (cells.some(([, y]) => y < BRIDGE.HIDDEN_ROWS)) return -1000;
+  let full = 0;
+  let fill = 0;
+  const touched = new Set(cells.map(([, y]) => y));
+  for (const y of touched) {
+    const filled = placed[y].filter(Boolean).length;
+    if (filled >= width - gaps) full++;
+    else fill += (filled / width) ** 2;
+  }
+  const left = Math.max(0, from - 1);
+  const right = Math.min(width, to + 1);
+  const heights = [];
+  let holes = 0;
+  for (let x = left; x < right; x++) {
+    let height = 0;
+    for (let y = 0; y < placed.length; y++) {
+      if (placed[y][x]) { if (!height) height = placed.length - y; }
+      else if (height) holes++;
+    }
+    heights.push(height);
+  }
+  let bumps = 0;
+  for (let i = 1; i < heights.length; i++) bumps += Math.abs(heights[i] - heights[i - 1]);
+  const total = heights.reduce((sum, height) => sum + height, 0);
+  const center = cells.reduce((sum, [x]) => sum + x, 0) / cells.length;
+  const outside = center < zone.start ? zone.start - center : center > zone.end ? center - zone.end : 0;
+  return full * 8 + fill * 2 - total * 0.51 - holes * 3.6 - bumps * 0.18 * 1.5 - outside * 0.4;
+}
+
+export class BridgeBot {
+  // skill 0.8~1.2: 손 빠르기, 생각 시간, 실수, 페달
+  constructor(client, { skill = 1, random = Math.random } = {}) {
+    this.client = client;
+    this.skill = skill;
+    this.random = random;
+    this.think = 0;
+    this.stepTimer = 0;
+    this.plan = null;
+    this.phase = random() * 10;
+    this.t = 0;
+  }
+
+  // 페달: 목표 근처에서 천천히 오르내리고, 가끔 쉰다
+  ratio() {
+    const wave = Math.sin(this.t * 0.35 + this.phase) * 0.12 + Math.sin(this.t * 1.3 + this.phase * 2) * 0.05;
+    const rest = Math.sin(this.t * 0.07 + this.phase) > 0.93 ? 0.5 : 1;
+    return Math.max(0, (0.95 + wave) * this.skill * rest);
+  }
+
+  boardKey() { return `${this.client.version}:${this.client.pending.length}`; }
+
+  actions(deltaSeconds) {
+    this.t += deltaSeconds;
+    const actions = { moveSteps: 0, rotateCW: false, rotateCCW: false, hold: false };
+    const piece = this.client.pilot.piece;
+    if (!piece) { this.plan = null; return actions; }
+    if (!this.plan) {
+      if (this.think <= 0) this.think = (BridgeBot.THINK / this.skill) * (0.7 + this.random() * 0.6);
+      this.think -= deltaSeconds;
+      if (this.think > 0) return actions;
+      const options = bridgePlacements(this.client.collisionGrid(), piece, this.client.zone, BridgeBot.REACH, this.client.gaps);
+      const pick = this.random() < BridgeBot.MISTAKES / this.skill ? 1 + Math.floor(this.random() * 3) : 0;
+      this.plan = options[Math.min(pick, options.length - 1)] || { rotation: piece.rotation, x: piece.x };
+      this.tries = 0;
+      this.seen = this.boardKey();
+    } else if (this.boardKey() !== this.seen) {
+      // 그사이 보드가 바뀌었다 (팀원 블록이 내려앉음): 지금 자리에서 갈 수 있는 곳 중에 다시 고른다
+      this.seen = this.boardKey();
+      this.plan = bridgePlacements(this.client.collisionGrid(), piece, this.client.zone, BridgeBot.REACH, this.client.gaps)[0] || this.plan;
+    }
+    this.stepTimer -= deltaSeconds;
+    if (this.stepTimer > 0) return actions;
+    this.stepTimer = BridgeBot.STEP / this.skill;
+    if (++this.tries > 24) return actions; // 못 가면 그 자리에 떨어지게 둔다
+    if (piece.rotation !== this.plan.rotation) actions.rotateCW = true;
+    else if (piece.x !== this.plan.x) actions.moveSteps = Math.sign(this.plan.x - piece.x);
+    else this.tries--; // 자리에 왔다: 페달 빠르기로 내려가기를 기다린다
+    return actions;
+  }
+}
+
+BridgeBot.THINK = 0.55;   // 블록마다 생각하는 시간 (초)
+BridgeBot.STEP = 0.11;    // 한 칸 옮기거나 한 번 돌리는 데 (초)
+BridgeBot.MISTAKES = 0.08;
+BridgeBot.REACH = 2;      // 자기 구역 밖으로 몇 칸까지 가는가

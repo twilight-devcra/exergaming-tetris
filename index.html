@@ -139,6 +139,11 @@
       </nav>
       <div class="settings-page" data-page="mode">
         <div id="variant-options" class="variant-options"></div>
+        <h3>다리 (시험판: 연결 없이 이 태블릿에서 시뮬레이션 팀원과)</h3>
+        <div class="slider-list">
+          <label class="slider-row"><span class="slider-name">팀 인원 (나 + 시뮬레이션 팀원)</span><input type="number" id="set-bridgeTeam" min="1" max="6" step="1"><span class="slider-unit">명</span></label>
+          <label class="slider-row"><span class="slider-name">연결 지연 흉내 (태블릿 ↔ 중계 한 번)</span><input type="number" id="set-bridgeLatencyMs" min="0" max="600" step="10"><span class="slider-unit">ms</span></label>
+        </div>
       </div>
       <div class="settings-page" data-page="pedal">
         <h3>학년별 목표 RPM</h3>

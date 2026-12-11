@@ -6,7 +6,7 @@ import { Game } from '../js/game.js';
 import { VARIANTS } from '../js/variants/index.js';
 import { RaidSession } from '../js/raid/session.js';
 
-for (const VariantClass of VARIANTS) {
+for (const VariantClass of VARIANTS.filter((variant) => !variant.createGame)) { // 다리는 따로: tools/bridge-sim.mjs
   for (const rpm of [0, 45, 60, 75]) {
     const settings = { targetRpm: 60, revolutionsPerPiece: 2.5 };
     let raid = null;

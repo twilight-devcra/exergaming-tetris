@@ -11,7 +11,7 @@
 import { THEME, withAlpha } from '../draw.js';
 import { RAID, ROW_ATTACKS } from './boss.js';
 import { BOMB, meteorRow } from './hazards.js';
-import { HIDDEN_ROWS } from '../engine.js';
+import { HIDDEN_ROWS, BOARD_HEIGHT } from '../engine.js';
 
 export const MEMBER_COLORS = ['#22e5ff', '#ff5cd6', '#ffb020', '#b8ff3d', '#a66bff', '#ff8a3d', '#5ee6b0', '#3d7bff', '#ff7a7a', '#e8e8e8'];
 
@@ -152,7 +152,7 @@ export class RaidScene {
     const lines = event.type === 'clear' ? event.count : 0;
     const mega = lines >= 4 || (event.spin === 'full' && lines >= 1) || (event.backToBack && lines >= 1);
     const tier = mega ? 4 : Math.max(1, Math.min(4, lines + (event.bombs ? 1 : 0))); // 폭탄을 해체하면 한 단계 크게
-    const rows = (event.rows || []).map((row) => clamp((row - 2) / 20, 0, 1));
+    const rows = (event.rows || []).map((row) => clamp(row / BOARD_HEIGHT, 0, 1)); // 보드는 숨은 줄까지 그린다
     this.addShot({ source: 'me', tier, amount, combo: event.combo || 0, rows, gather: SceneTiming.GATHER });
   }
 
@@ -585,7 +585,7 @@ export class RaidScene {
     const engine = this.variant.game.engine;
     const time = painter.time;
     const cellX = (column) => board.x + (column + 0.5) * unit;
-    const cellY = (row) => board.y + (row - HIDDEN_ROWS + 0.5) * unit;
+    const cellY = (row) => board.y + (row + 0.5) * unit; // 보드는 숨은 줄까지 그린다
     // 폭탄: 둥근 폭탄 + 깜빡이는 불 + 남은 시간 고리 (끝이 가까울수록 빨리)
     if (hazards.bombLeft !== null) {
       const left = clamp(hazards.bombLeft / hazards.bombTotal, 0, 1);
@@ -630,7 +630,7 @@ export class RaidScene {
       const p = clamp(1 - meteor.left / meteor.total, 0, 1);
       // 멈출 자리 (쌓인 블록 한 칸 위). 너무 높아 타 버릴 운석은 맨 위에서 사라진다
       const stop = meteorRow(engine.grid, meteor.column);
-      const landY = board.y + ((stop ?? HIDDEN_ROWS) - HIDDEN_ROWS + 0.5) * unit;
+      const landY = board.y + ((stop ?? HIDDEN_ROWS) + 0.5) * unit;
       const x = cellX(meteor.column);
       const pulse = 0.5 + 0.5 * Math.sin(time * 10 + meteor.column);
       context.fillStyle = withAlpha(THEME.danger, 0.08 + 0.14 * p * pulse);
@@ -681,7 +681,7 @@ export class RaidScene {
       else {
         const startY = board.y - unit * 7;
         const stop = meteorRow(engine.grid, blast.column);
-        const landY = board.y + ((stop ?? HIDDEN_ROWS) - HIDDEN_ROWS + 0.5) * unit;
+        const landY = board.y + ((stop ?? HIDDEN_ROWS) + 0.5) * unit;
         y = startY + (landY - startY) * blast.progress * blast.progress;
       }
       const r = unit * blast.size * (0.4 + age);

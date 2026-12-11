@@ -25,7 +25,9 @@ export const DEFAULT_SETTINGS = {
   showSimulator: true,        // PC 테스트용 페달 시뮬레이터 표시
   raidRelay: '',              // 레이드 중계 주소 (wss://...). 비우면 이 페이지를 연 서버
   raidDifficulty: 3,          // 레이드 난이도 1~15 (방을 만들 때 처음 값, 대기실에서 방장이 바꾼다)
-  raidTuning: {},             // 레이드 보스 값 중 난이도 값에서 손댄 것만 ({ 'KEY' | 'KEY.단계': 값 }, js/raid/boss.js RAID_TUNING)
+  raidTuning: {},
+  bridgeTeam: 6,              // 다리: 팀 인원 (나 + 시뮬레이션 팀원)
+  bridgeLatencyMs: 150,       // 다리: 연결 지연 흉내 (태블릿 ↔ 중계 한 번, ms)             // 레이드 보스 값 중 난이도 값에서 손댄 것만 ({ 'KEY' | 'KEY.단계': 값 }, js/raid/boss.js RAID_TUNING)
 };
 
 function readJson(key, fallback) {
@@ -113,7 +115,8 @@ export function gamesCsv() {
   const columns = ['id', 'startedAt', 'variantId', 'grade', 'classNo', 'studentNo', 'score', 'lines', 'level', 'durationSec',
     'endReason', 'averageRpm', 'targetRpm', 'shareAtTarget', 'pedalSource', 'rating', 'playedAgain',
     'puzzleScore', 'courseId', 'place', 'fieldSize', 'crashes', 'expectedDistance', // 여기까지 여섯 칸은 레이스만 (puzzleScore 는 V6 도)
-    'raidResult', 'teamSize', 'bossHpLeft', 'heals', 'helped', 'pips', 'downs', 'defused', 'difficulty', 'raidRoom']; // 레이드만
+    'raidResult', 'teamSize', 'bossHpLeft', 'heals', 'helped', 'pips', 'downs', 'defused', 'difficulty', 'raidRoom', // 레이드만 (teamSize 는 다리도)
+    'boardWidth', 'myPieces', 'myLines', 'merged', 'wipes', 'latencyMs']; // 다리만
   const games = loadGames();
   // 다시 했는가: 같은 학생이 10분 안에 다음 판을 시작했으면 1
   const rows = games.map((game, index) => {

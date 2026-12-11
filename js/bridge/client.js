@@ -1,0 +1,157 @@
+// 다리 팀원 한 명 (사람 태블릿이든 봇이든 같다): 자기 블록을 바로 움직이고, 놓으면 바로 보이게 하고(예상), 심판에게 보낸다.
+// 심판의 한 걸음(op)을 차례대로 적용해 확정 보드를 만든다. 내 블록이 확인되면 예상 칸을 지운다
+// (팀원 블록이 먼저 그 칸에 놓였으면 겹친 칸만 사라진다).
+// 다른 사람의 떨어지는 블록은 초당 10번 오는 위치를 그대로 그린다 (부딪히지 않는다).
+import { BRIDGE, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, Pilot } from './rules.js';
+
+const PIECE_REPORT_SECONDS = 0.1;
+const SPAWN_DELAY = 0.15;
+
+export class BridgeClient {
+  // send(to, message): to = 'ref' (심판) 또는 '*' (나를 뺀 팀원)
+  constructor({ id, index, players, width, seed, send }) {
+    this.id = id;
+    this.index = index;
+    this.width = width;
+    this.zone = zoneOf(index, players, width);
+    this.gaps = gapsAllowed(players);
+    this.send = send;
+    this.grid = emptyGrid(width);   // 칸 = 놓은 사람 번호 ('0'~'5') 또는 null
+    this.version = 0;
+    this.buffered = new Map();  // 차례가 앞선 op (FIFO 라 보통 비어 있다)
+    this.pending = [];          // 놓았지만 아직 확인받지 못한 블록 { seq, type, cells }
+    this.seq = 0;
+    this.pilot = new Pilot(seed);
+    this.spawnWait = 0.3;
+    this.remote = {};           // 다른 사람의 떨어지는 블록 { [id]: { piece, n } }
+    this.reportTimer = 0;
+    this.reportN = 0;
+    this.bridge = { walked: 0, planks: BRIDGE.START_PLANKS, speed: BRIDGE.WALK_START, edge: 0, status: 'running', since: 0 };
+    this.ended = null;
+    this.events = [];           // 화면 효과 (bridge-game 이 비운다)
+    this.gear = null;           // 최근 페달 (목표 대비, 천천히 따라간다). 첫 프레임의 페달에서 시작
+    this.toppedOut = false;     // 내 구역을 비워 달라고 보냈고 아직 비워지지 않았다
+    this.stats = { pieces: 0, merged: 0, wipes: 0 }; // merged = 팀원 블록과 겹쳐 칸 일부를 버린 내 블록
+  }
+
+  // 부딪히는 칸 = 확정 보드 + 내 예상 칸
+  collisionGrid() {
+    if (!this.pending.length) return this.grid;
+    const grid = this.grid.map((row) => [...row]);
+    for (const lock of this.pending) for (const [x, y] of lock.cells) if (y >= 0 && y < grid.length) grid[y][x] = String(this.index);
+    return grid;
+  }
+
+  // ratio = 페달 (목표 대비). actions = { moveSteps, rotateCW, rotateCCW, hold } (아래 키·세게 떨어뜨리기는 이 모드에 없다)
+  update(deltaSeconds, actions, ratio) {
+    this.bridge.since += deltaSeconds;
+    // 기어: 페달은 관성이 있어 짧게 멈췄다 밟기가 어렵다. 그래서 낙하 빠르기는 지금 페달이 아니라 최근 몇 초의 페달을 따른다
+    this.gear = this.gear === null ? ratio : this.gear + (ratio - this.gear) * (1 - Math.exp(-deltaSeconds / BRIDGE.GEAR_SECONDS));
+    if (this.ended) return;
+    const pilot = this.pilot;
+    let grid = this.collisionGrid();
+    if (!pilot.piece) {
+      this.spawnWait -= deltaSeconds;
+      if (this.spawnWait <= 0 && !pilot.spawn(grid, this.zone)) {
+        // 내 구역이 꼭대기까지 찼다: 심판에게 알리면 내 구역을 통째로 비운다 (그동안 잠시 뒤 다시)
+        this.spawnWait = 0.25;
+        if (!this.toppedOut) {
+          this.toppedOut = true;
+          this.send('ref', { t: 'topout', base: this.version });
+        }
+      }
+    }
+    if (pilot.piece) {
+      if (actions.hold) pilot.hold(grid, this.zone);
+      if (actions.rotateCW) pilot.rotate(grid, 1);
+      if (actions.rotateCCW) pilot.rotate(grid, -1);
+      if (actions.moveSteps) {
+        const direction = Math.sign(actions.moveSteps);
+        for (let i = 0; i < Math.abs(actions.moveSteps); i++) if (!pilot.move(grid, direction)) break;
+      }
+      const locked = pilot.tick(grid, deltaSeconds, fallRowsPerSecond(this.gear));
+      if (locked) this.place(locked);
+    }
+    this.reportTimer -= deltaSeconds;
+    if (this.reportTimer <= 0) {
+      this.reportTimer = PIECE_REPORT_SECONDS;
+      this.send('*', { t: 'piece', n: ++this.reportN, piece: pilot.piece });
+    }
+  }
+
+  place({ type, cells }) {
+    const seq = ++this.seq;
+    this.pending.push({ seq, type, cells });
+    this.stats.pieces++;
+    this.spawnWait = SPAWN_DELAY;
+    this.send('ref', { t: 'lock', seq, type, cells, base: this.version });
+    this.events.push({ type: 'place', cells, pieceType: type });
+  }
+
+  receive(from, message) {
+    if (message.t === 'op') {
+      this.buffered.set(message.op.v, message.op);
+      while (this.buffered.has(this.version + 1)) {
+        const op = this.buffered.get(this.version + 1);
+        this.buffered.delete(op.v);
+        this.apply(op);
+        this.version = op.v;
+      }
+    } else if (message.t === 'piece') {
+      const known = this.remote[from];
+      if (!known || message.n > known.n) this.remote[from] = { piece: message.piece, n: message.n };
+    } else if (message.t === 'bridge') {
+      const planksBefore = this.bridge.planks;
+      this.bridge = { ...message, since: 0 };
+      if (message.planks > planksBefore) this.events.push({ type: 'planks', from: planksBefore, to: message.planks });
+    } else if (message.t === 'end') {
+      this.ended = message;
+    }
+  }
+
+  apply(op) {
+    if (op.kind === 'lock') {
+      for (const [x, y] of op.cells) this.grid[y][x] = op.owner; // 칸 = 놓은 사람 번호
+      if (op.player === this.id) {
+        this.pending = this.pending.filter((lock) => lock.seq !== op.seq);
+        if (op.dropped?.length) {
+          this.stats.merged++;
+          this.events.push({ type: 'merged', cells: op.dropped, pieceType: op.type });
+        }
+      } else {
+        this.events.push({ type: 'landed', player: op.player, cells: op.cells });
+        if (this.remote[op.player]) this.remote[op.player].piece = null;
+      }
+    } else if (op.kind === 'wipe') {
+      // 누군가의 구역이 꼭대기까지 차서 통째로 비워졌다
+      const cells = [];
+      for (let y = 0; y < this.grid.length; y++) {
+        for (let x = op.start; x < op.end; x++) {
+          if (this.grid[y][x]) cells.push([x, y, this.grid[y][x]]);
+          this.grid[y][x] = null;
+        }
+      }
+      if (op.zone === this.index) {
+        this.toppedOut = false;
+        this.stats.wipes++;
+      }
+      this.events.push({ type: 'wipe', zone: op.zone, start: op.start, end: op.end, cells, mine: op.zone === this.index });
+    } else if (op.kind === 'clear') {
+      const contents = op.rows.map((row) => [...this.grid[row]]); // 지운 줄의 칸 (판자로 날아가는 그림에 쓴다)
+      const keep = this.grid.filter((_, index) => !op.rows.includes(index));
+      while (keep.length < this.grid.length) keep.unshift(emptyRow(this.width));
+      this.grid = keep;
+      // 아직 확인받지 못한 내 칸도 심판이 옮길 만큼 옮겨 둔다
+      for (const lock of this.pending) lock.cells = lock.cells.map(([x, y]) => [x, y + shiftAfterClear(y, op.rows)]);
+      this.events.push({ type: 'clear', rows: op.rows, contents, gaps: op.gaps, planks: op.planks, by: op.by, mine: op.by === this.id });
+    }
+    this.pilot.resolve(this.collisionGrid());
+  }
+
+  // 화면에 보일 걸은 거리 (마지막 소식 뒤로 앞질러 어림한다)
+  walkedNow() {
+    const bridge = this.bridge;
+    if (bridge.status !== 'running') return bridge.walked;
+    return Math.min(bridge.planks, bridge.walked + bridge.speed * bridge.since);
+  }
+}

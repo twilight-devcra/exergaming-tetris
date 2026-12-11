@@ -253,7 +253,8 @@ export class Painter {
   }
 
   // 작은 블록 하나를 (centerX, centerY) 가운데에 그린다
-  piece(type, centerX, centerY, cell, alpha = 1) {
+  // color: 블록 종류 색 대신 쓸 색 (다리 모드: 사람마다 한 색)
+  piece(type, centerX, centerY, cell, alpha = 1, color = PIECE_COLORS[type]) {
     const cells = pieceCells(type, 0);
     const xs = cells.map(([x]) => x);
     const ys = cells.map(([, y]) => y);
@@ -261,6 +262,6 @@ export class Painter {
     const height = Math.max(...ys) - Math.min(...ys) + 1;
     const left = centerX - (width * cell) / 2 - Math.min(...xs) * cell;
     const topEdge = centerY - (height * cell) / 2 - Math.min(...ys) * cell;
-    for (const [x, y] of cells) this.block(left + x * cell, topEdge + y * cell, cell, PIECE_COLORS[type], alpha);
+    for (const [x, y] of cells) this.block(left + x * cell, topEdge + y * cell, cell, color, alpha);
   }
 }

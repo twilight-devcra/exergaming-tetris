@@ -1,6 +1,6 @@
 # 페달 블록 (working title)
 
-A falling-block puzzle played on a stationary bike. It has two modes: **레이스**, a solo distance race, and **레이드**, a co-op boss raid in space. Earlier variants (V1–V5 and the other raid screens) were removed; they are in git history. The UI is in Korean.
+A falling-block puzzle played on a stationary bike. It has two modes: **레이스**, a solo distance race, and **레이드**, a co-op boss raid in space. A third, **다리**, is a prototype of co-op on one shared board. Earlier variants (V1–V5 and the other raid screens) were removed; they are in git history. The UI is in Korean.
 
 ## Run
 
@@ -91,11 +91,28 @@ One tablet creates a room and gets a 4-digit code. The others type the code to j
 
 **Testing.** `node tools/raid-test.mjs` starts a relay and connects a host and two teammates over real WebSockets. Each tablet is played by a bot at 10× speed. Partway through, the host drops, and the test checks that a teammate takes over and both remaining tablets finish with matching damage counts (allowing for clears made during the takeover, which the new host replays from its last snapshot). The test runs the session on a simulated clock so teammates estimate raid time at the test's speed. `node tools/simulate.mjs` also plays the raid offline with three simulated teammates.
 
+### 다리 (co-op on one shared board, prototype), `js/bridge/`
+
+Everyone plays on one wide board: 6 columns per player (36 for 6 players, at least 10), 18 visible rows. Each player moves their own piece anywhere on the board; falling pieces pass through each other and only collide with landed blocks. Each player's blocks are all one color, different for each player (cyan, pink, amber, lime, violet, orange), whatever their shape, on the board, in hold and next, and after landing. Teammates' falling pieces are drawn see-through with a numbered tag in their color. Each player has a home zone (dotted borders, a color bar under the board) where their pieces appear. Zones only guide where pieces appear; any piece can go anywhere.
+
+**Pedaling is the fall speed, and nothing else is.** Rows per second = 0.3 + 4.5 × gear (capped at 1.4), so about 4.8 rows/s at target. The **gear** follows your pedal ratio slowly (4 s time constant, roughly the average of the last 8 s), because a bike's flywheel and the cadence detection lag (about 1–1.5 s) make speeding up and slowing down for a single piece impossible. Steady pedaling gives a steady fall. The left panel shows the gear as one bar with no numbers: it fills at target cadence, glows above it, and goes red → yellow → green. There is no soft drop (down) and no hard drop, so you can't skip the pedaling. Hold works as usual.
+
+**Topping out wipes your zone.** Your pieces appear only inside your zone. If there is no room for one there, or a landing leaves blocks in the hidden rows above a zone, the referee empties that zone's columns from top to bottom. That player keeps playing. The penalty is that the zone has to be filled again before those rows can clear for anyone. The blocks pour out and the zone flashes red; you see 구역 비움, and a teammate's wipe shows 비움! over their zone.
+
+**Pace: the bridge.** Cleared lines become planks: 1 / 3 / 5 / 8 planks for 1–4 lines at once, plus 8 to start. The screen shows each cleared row becoming a plank: the row squeezes toward the middle and turns to wood (0.3 s), then flies in an arc to the end of the bridge (0.6 s), trailing sparks in the colors of the players who built it. The new planks appear on the bridge when it lands, so the goal (rows build the bridge) is visible without words. A walker crosses at 0.08 planks/s, speeding up by 0.0012 planks/s every second. If the walker reaches the end of the bridge and no plank arrives within 3 s, they fall and the game ends. Score = metres walked (1 plank = 1 m).
+
+**Wide lines may keep a few gaps.** Teams of 1–2 must fill every cell; teams of 3–5 may leave one empty cell per row; teams of 6 may leave two (`GAPS_BY_TEAM`). Without this, simulated teams of 4–6 almost never cleared a 24–36-wide row: stray holes from teammates covering each other's wells stopped every line.
+
+**How the sync would work over the network.** One referee owns the board (`referee.js`). A tablet shows its piece the moment it lands and sends the cells plus the board version it saw. The referee applies landings in the order they arrive and sends every change as a numbered step, so every tablet ends up with the same board (`client.js`). A landing that arrives late is moved down by any rows cleared since the version its sender saw. It then lands exactly where its player put it: any cell that overlaps a block a teammate landed first is dropped, and those cells fade out on the player's screen. Nothing is moved or rejected. **For now it all runs on one tablet** with simulated teammates (`bot.js`). `link.js` delays every message by the latency in 설정 (default 150 ms per hop, ±30%, in order per route like a WebSocket). Teammate-to-teammate messages cross the relay twice. The referee is written to move into the relay server or a host tablet unchanged.
+
+Settings: 설정 → 게임 방식 → 팀 인원 (1–6, default 6) and 연결 지연 흉내 (0–600 ms). Tuning constants are `BRIDGE` in `js/bridge/rules.js`. `node tools/bridge-sim.mjs [games] [latency ms]` plays every team size with bots. At 150 ms, teams of 2–6 last about 3–3.5 minutes (32–42 m), with each bot placing about 13–15 pieces a minute. A few pieces per game lose a cell or two to an overlap (more on bigger teams), and teams of 5–6 get about one zone wipe per game.
+
 ## Structure
 
 - `js/engine.js` — puzzle rules: the standard rotation system with wall kicks, 7-bag randomizer, hold, ghost piece, lock delay, junk rows. Scoring follows the guideline (all × level, which is always 1): lines 100/300/500/800; T-spins (3-corner rule, last move a rotation) 400/800/1200/1600 for 0–3 lines, mini T-spins 100/200/400; back-to-back ×1.5 when quads or line-clearing T-spins follow each other with no ordinary clear between; combo +50 × the combo count for each consecutive piece that clears lines. Seeded RNG so a game can be replayed later.
 - `js/game.js` — one game: engine + mode + pedal stats.
 - `js/pedal/` — the Cardio-P pedal over Web Bluetooth, copied from `exergaming-web-prototype` (`pedal-link.js`, `cadence-est.js`), plus simulation (`pedal.js`, `pedal-input.js`).
+- **Spawn rows are drawn.** Pieces appear in the two hidden rows above the 20-row field and drop one row at once, as in the guideline. Every mode draws those two rows as a darker band on top of the board, with a line marking the top of the field, so a new piece is fully visible from the moment it appears. Blocks that reach the band are visible too. This changes only the drawing (the board is 22 rows tall on screen); the rules are unchanged.
 - `js/renderer.js`, `js/draw.js` — canvas drawing in an esports-HUD style (modeled on what Korean elementary and middle schoolers play: Brawl Stars, Roblox, Valorant): a dark base, chamfered panels, one neon accent per state, flat beveled blocks, Korean HUD labels (점수, 다음, 페달 속도; English only for the Enter key and units like m). Line clears show a slanted 한 줄–네 줄 callout (T-스핀 두 줄 etc. in the T piece's purple) with points and any 백투백 / 콤보 bonus, plus a feed line per bonus, at the top of the left feed (never over the board). A feed on the left logs clears, combos, junk rows, boost or slowdown, and beating the personal best. The player card tracks progress toward that personal best. The perspective floor grid moves with pedaling. All art is drawn in code with this game's own color palette.
 - Fonts are Chakra Petch (numbers and Latin letters) and Noto Sans KR from Google Fonts. Offline, the page falls back to system fonts.
 - `js/storage.js` — settings and game log in localStorage, weekly class standings, CSV export.
@@ -103,6 +120,7 @@ One tablet creates a room and gets a 4-digit code. The others type the code to j
 - `relay/relay.js` — the raid relay (WebSocket, rooms, host takeover). `server.js` attaches it.
 - `tools/simulate.mjs` — headless smoke test: a simple bot (`tools/bot.mjs`, the raid's `js/raid/bot-player.js`) plays both modes at several cadences (`node tools/simulate.mjs`).
 - `tools/raid-test.mjs` — raid network test (see **레이드**).
+- `tools/bridge-sim.mjs` — headless 다리 runs with an all-bot team for every size (see **다리**).
 
 ## Data
 

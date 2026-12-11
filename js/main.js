@@ -296,6 +296,8 @@ const App = {
       targetRpm: band.targetRpm,
       revolutionsPerPiece: this.settings.revolutionsPerPiece,
       raid: this.isRaidMode() ? this.raid : null,
+      bridgeTeam: this.settings.bridgeTeam,
+      bridgeLatencyMs: this.settings.bridgeLatencyMs,
     };
   },
 
@@ -305,7 +307,8 @@ const App = {
       return;
     }
     const VariantClass = variantById(this.settings.variantId);
-    this.game = new Game(VariantClass, this.gameSettings(), VariantClass.courseSeed ? VariantClass.courseSeed() : Date.now());
+    this.game = VariantClass.createGame ? VariantClass.createGame(this.gameSettings(), Date.now())
+      : new Game(VariantClass, this.gameSettings(), VariantClass.courseSeed ? VariantClass.courseSeed() : Date.now());
     if (this.game.variant.loadField) this.game.variant.loadField(this.player, loadGames());
     this.renderer.playerLabel = `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`;
     this.renderer.resetRound();
@@ -375,12 +378,15 @@ const App = {
   },
 
   renderResult(record, previousBest) {
-    const reasons = { time: '시간이 다 됐어요!', quit: '그만했어요', blocked: '블록이 꼭대기까지 쌓였어요', lockout: '블록이 꼭대기까지 쌓였어요', garbage: '방해 줄에 밀려났어요' };
+    const reasons = { time: '시간이 다 됐어요!', quit: '그만했어요', blocked: '블록이 꼭대기까지 쌓였어요', lockout: '블록이 꼭대기까지 쌓였어요', garbage: '방해 줄에 밀려났어요',
+      fell: '다리가 모자랐어요!' };
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
     const isRace = Array.isArray(record.distanceTrace);
     const isRaid = !!variantById(record.variantId).raid;
-    $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace ? ' m' : '');
+    const isBridge = !!variantById(record.variantId).bridge;
+    $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace || isBridge ? ' m' : '');
+    if (isBridge) $('#result-reason').textContent = `${reasons[record.endReason] || ''} · ${record.teamSize}명이 함께 · 팀 줄 ${record.lines}`;
     if (isRace) $('#result-reason').textContent = `${record.place}위 / ${record.fieldSize}명 · 크래시 ${record.crashes}번 · 블록 점수 ${record.puzzleScore.toLocaleString('ko-KR')}`;
     if (isRaid) {
       const team = record.teamSize > 1 ? ` · ${record.teamSize}명이 함께` : '';
@@ -398,6 +404,7 @@ const App = {
       ['줄', record.lines], ['시간', `${minutes}:${String(seconds).padStart(2, '0')}`],
       ['평균 페달 속도', record.averageRpm], ['목표 속도 유지', `${Math.round(record.shareAtTarget * 100)}%`],
     ].concat(isRaid ? [['팀원 도움', `${record.heals}번`], ['도움 받음', `${record.helped}번`], ['보호막 깨기', record.pips], ['쓰러짐', record.downs]] : [])
+      .concat(isBridge ? [['내 블록', record.myPieces], ['내가 지운 줄', record.myLines], ['겹쳐서 줄어듦', `${record.merged}번`], ['내 구역 비워짐', `${record.wipes ?? 0}번`]] : [])
       .map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('');
     const standings = classStandings(record.variantId, record.grade);
     $('#standings-title').textContent = `이번 주 ${gradeLabel(record.grade)} 반 순위`;
@@ -441,7 +448,7 @@ const App = {
       this.settings.bands[input.dataset.band][input.dataset.field] = value;
       this.saveAndRenderSettings();
     });
-    for (const field of ['revolutionsPerPiece', 'autoPauseSeconds']) {
+    for (const field of ['revolutionsPerPiece', 'autoPauseSeconds', 'bridgeTeam', 'bridgeLatencyMs']) {
       $(`#set-${field}`).onchange = (event) => {
         const value = Number(event.target.value);
         if (Number.isFinite(value) && value >= 0) this.settings[field] = value;
@@ -563,7 +570,7 @@ const App = {
     document.querySelectorAll('.variant-option').forEach((button) =>
       button.classList.toggle('selected', button.dataset.id === this.settings.variantId));
     document.querySelectorAll('#band-rows input[type="number"]').forEach((input) => (input.value = this.settings.bands[input.dataset.band][input.dataset.field]));
-    for (const field of ['revolutionsPerPiece', 'autoPauseSeconds']) {
+    for (const field of ['revolutionsPerPiece', 'autoPauseSeconds', 'bridgeTeam', 'bridgeLatencyMs']) {
       $(`#set-${field}`).value = this.settings[field];
     }
     $('#set-showSimulator').checked = this.settings.showSimulator;

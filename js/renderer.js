@@ -1,6 +1,6 @@
 // 게임 화면 (캔버스). 가로 화면: 왼쪽(홀드·점수·알림 피드·플레이어 카드) | 보드 | 오른쪽(다음 블록·변형 패널)
 // 스타일: e스포츠 HUD (js/draw.js)
-import { BOARD_WIDTH, VISIBLE_ROWS, HIDDEN_ROWS, pieceCells } from './engine.js';
+import { BOARD_WIDTH, BOARD_HEIGHT, HIDDEN_ROWS, pieceCells } from './engine.js';
 import { Painter, PIECE_COLORS, THEME, withAlpha } from './draw.js';
 
 const SIDE_CELLS = 6.5;
@@ -49,12 +49,13 @@ export class Renderer {
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const rows = VISIBLE_ROWS + this.topCells;
+    // 보드는 숨은 2줄(블록이 나오는 자리)까지 그린다: 새 블록이 처음부터 다 보인다. board = 22줄 전체 (맨 위 2줄은 출발 띠)
+    const rows = BOARD_HEIGHT + this.topCells;
     const cell = Math.floor(Math.min((this.height * 0.92) / rows, (this.width * 0.96) / (BOARD_WIDTH + 2 * (SIDE_CELLS + GAP_CELLS))));
     this.cell = cell;
     this.painter.unit = cell;
     this.board = { x: Math.round(this.width / 2 - (BOARD_WIDTH * cell) / 2), y: Math.round((this.height - rows * cell) / 2 + this.topCells * cell),
-      width: BOARD_WIDTH * cell, height: VISIBLE_ROWS * cell };
+      width: BOARD_WIDTH * cell, height: BOARD_HEIGHT * cell };
     const sideWidth = SIDE_CELLS * cell;
     this.leftX = this.board.x - GAP_CELLS * cell - sideWidth;
     this.rightX = this.board.x + this.board.width + GAP_CELLS * cell;
@@ -70,7 +71,7 @@ export class Renderer {
   // 게임 이벤트로 화면 효과를 건다
   addEvents(events, game = null) {
     const { cell, board } = this;
-    const cellY = (row) => board.y + (row - HIDDEN_ROWS) * cell;
+    const cellY = (row) => board.y + row * cell;
     const hardDrop = events.find((event) => event.type === 'hardDrop');
     for (const event of events) {
       if (event.type === 'clear') {
@@ -245,6 +246,13 @@ export class Renderer {
   }
 
   draw(game, overlay = null, deltaSeconds = 0) {
+    // 판이 화면을 통째로 그리는 모드 (다리, js/bridge/bridge-draw.js)
+    if (game?.drawScene) {
+      const screen = { x: 0, y: 0, width: this.width, height: this.height };
+      if (overlay?.scene) overlay.scene(this.painter, screen);
+      else game.drawScene(this.painter, screen, overlay, deltaSeconds);
+      return;
+    }
     const topCells = game ? game.variant.topStripCells() : 0;
     if (topCells !== this.topCells) {
       this.topCells = topCells;
@@ -296,12 +304,17 @@ export class Renderer {
       context.lineTo(board.x + column * cell + 0.5, board.y + board.height);
       context.stroke();
     }
-    for (let row = 1; row < VISIBLE_ROWS; row++) {
+    for (let row = 1; row < BOARD_HEIGHT; row++) {
       context.beginPath();
       context.moveTo(board.x, board.y + row * cell + 0.5);
       context.lineTo(board.x + board.width, board.y + row * cell + 0.5);
       context.stroke();
     }
+    // 출발 띠 (숨은 2줄): 조금 어둡게, 아래에 경계선. 블록 전체가 이 띠 안에서 멈추면 끝 (lock out)
+    context.fillStyle = 'rgba(0,0,0,0.35)';
+    context.fillRect(board.x, board.y, board.width, HIDDEN_ROWS * cell);
+    context.fillStyle = 'rgba(255,255,255,0.16)';
+    context.fillRect(board.x, board.y + HIDDEN_ROWS * cell - 1, board.width, 2);
     // 위험하면 보드 가장자리가 붉게 물든다
     if (warmth > 0) {
       const vignette = context.createLinearGradient(0, board.y, 0, board.y + board.height);
@@ -317,9 +330,8 @@ export class Renderer {
       context.fillRect(board.x, board.y + board.height - cell * 2, board.width, cell * 2);
     }
     const cellX = (column) => board.x + column * cell;
-    const cellY = (row) => board.y + (row - HIDDEN_ROWS) * cell;
+    const cellY = (row) => board.y + row * cell;
     engine.grid.forEach((rowCells, row) => {
-      if (row < HIDDEN_ROWS) return;
       rowCells.forEach((type, column) => type && painter.block(cellX(column), cellY(row), cell, PIECE_COLORS[type]));
     });
     // 세게 떨어뜨린 자국
@@ -344,7 +356,6 @@ export class Renderer {
       const color = PIECE_COLORS[piece.type];
       for (const [x, y] of cells) {
         const row = ghostY + y;
-        if (row < HIDDEN_ROWS) continue;
         context.fillStyle = withAlpha(color, 0.1);
         context.fillRect(cellX(piece.x + x) + 2, cellY(row) + 2, cell - 4, cell - 4);
         context.strokeStyle = withAlpha(color, 0.7);
@@ -355,7 +366,7 @@ export class Renderer {
       context.shadowBlur = cell * 0.4;
       for (const [x, y] of cells) {
         const row = piece.y + y;
-        if (row >= HIDDEN_ROWS) painter.block(cellX(piece.x + x), cellY(row), cell, color);
+        painter.block(cellX(piece.x + x), cellY(row), cell, color);
       }
       context.shadowBlur = 0;
     }
@@ -366,7 +377,7 @@ export class Renderer {
       const halfWidth = (board.width / 2) * (1 - easeOut(progress));
       context.fillStyle = `rgba(255,255,255,${0.9 - progress * 0.5})`;
       for (const row of effect.rows) {
-        if (row >= HIDDEN_ROWS) context.fillRect(board.x + board.width / 2 - halfWidth, cellY(row), halfWidth * 2, cell);
+        context.fillRect(board.x + board.width / 2 - halfWidth, cellY(row), halfWidth * 2, cell);
       }
     }
     game.variant.drawBoardOverlay(painter, board);
