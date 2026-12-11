@@ -8,7 +8,7 @@ export function bridgePlacements(grid, piece, zone, reach = 3, gaps = 0) {
   const to = Math.min(width, zone.end + reach);
   const found = [];
   for (let rotation = 0; rotation < (piece.type === 'O' ? 1 : 4); rotation++) {
-    for (let x = from - 3; x < to; x++) {
+    for (let x = from - 4; x < to; x++) {
       const start = { type: piece.type, rotation, x, y: piece.y };
       if (!fitsGrid(grid, start) || !reachable(grid, piece, rotation, x)) continue;
       let y = start.y;
@@ -102,7 +102,7 @@ export class BridgeBot {
       if (this.think <= 0) this.think = (BridgeBot.THINK / this.skill) * (0.7 + this.random() * 0.6);
       this.think -= deltaSeconds;
       if (this.think > 0) return actions;
-      const options = bridgePlacements(this.client.collisionGrid(), piece, this.client.zone, BridgeBot.REACH, this.client.gaps);
+      const options = bridgePlacements(this.client.visibleGrid(), piece, this.client.zone, BridgeBot.REACH, this.client.gaps);
       const pick = this.random() < BridgeBot.MISTAKES / this.skill ? 1 + Math.floor(this.random() * 3) : 0;
       this.plan = options[Math.min(pick, options.length - 1)] || { rotation: piece.rotation, x: piece.x };
       this.tries = 0;
@@ -110,7 +110,7 @@ export class BridgeBot {
     } else if (this.boardKey() !== this.seen) {
       // 그사이 보드가 바뀌었다 (팀원 블록이 내려앉음): 지금 자리에서 갈 수 있는 곳 중에 다시 고른다
       this.seen = this.boardKey();
-      this.plan = bridgePlacements(this.client.collisionGrid(), piece, this.client.zone, BridgeBot.REACH, this.client.gaps)[0] || this.plan;
+      this.plan = bridgePlacements(this.client.visibleGrid(), piece, this.client.zone, BridgeBot.REACH, this.client.gaps)[0] || this.plan;
     }
     this.stepTimer -= deltaSeconds;
     if (this.stepTimer > 0) return actions;

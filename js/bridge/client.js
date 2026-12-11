@@ -2,7 +2,7 @@
 // 심판의 한 걸음(op)을 차례대로 적용해 확정 보드를 만든다. 내 블록이 확인되면 예상 칸을 지운다
 // (팀원 블록이 먼저 그 칸에 놓였으면 겹친 칸만 사라진다).
 // 다른 사람의 떨어지는 블록은 초당 10번 오는 위치를 그대로 그린다 (부딪히지 않는다).
-import { BRIDGE, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, Pilot } from './rules.js';
+import { BRIDGE, FOG_TOP, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, Pilot } from './rules.js';
 
 const PIECE_REPORT_SECONDS = 0.1;
 const SPAWN_DELAY = 0.15;
@@ -32,6 +32,37 @@ export class BridgeClient {
     this.gear = null;           // 최근 페달 (목표 대비, 천천히 따라간다). 첫 프레임의 페달에서 시작
     this.toppedOut = false;     // 내 구역을 비워 달라고 보냈고 아직 비워지지 않았다
     this.stats = { pieces: 0, merged: 0, wipes: 0 }; // merged = 팀원 블록과 겹쳐 칸 일부를 버린 내 블록
+    this.hazards = [];          // 알림 받은 위험 { n, kind, target, warn (시작까지 초), left (남은 초), shape }
+  }
+
+  // ---------- 위험 요소 ----------
+  // 지금 걸려 있는 위험 (알림 중인 것은 빼고)
+  activeHazards() { return this.hazards.filter((hazard) => hazard.warn <= 0); }
+  fogOn(id) { return this.activeHazards().some((hazard) => hazard.kind === 'fog' && hazard.target === id); }
+  get fogged() { return this.fogOn(this.id); }
+
+  // 안개 낀 사람이 보는 보드: 내 구역 아래쪽 칸이 보이지 않는다 (비어 있는 줄 안다). 봇이 이것으로 자리를 고른다
+  visibleGrid() {
+    const grid = this.collisionGrid();
+    if (!this.fogged) return grid;
+    const seen = grid.map((row) => [...row]);
+    for (let y = FOG_TOP; y < seen.length; y++) seen[y].fill(null, this.zone.start, this.zone.end);
+    return seen;
+  }
+
+  tickHazards(deltaSeconds) {
+    for (const hazard of this.hazards) {
+      if (hazard.warn > 0) {
+        hazard.warn -= deltaSeconds;
+        if (hazard.warn > 0) continue;
+        // 시작: 괴상한 조각은 그 사람의 다음 블록이 된다
+        if (hazard.kind === 'weird' && hazard.target === this.id) this.pilot.queue.unshift(hazard.shape);
+        this.events.push({ type: 'hazard', phase: 'start', hazard: { ...hazard }, mine: hazard.target === this.id });
+      } else {
+        hazard.left -= deltaSeconds;
+      }
+    }
+    this.hazards = this.hazards.filter((hazard) => hazard.warn > 0 || hazard.left > 0);
   }
 
   // 부딪히는 칸 = 확정 보드 + 내 예상 칸
@@ -48,6 +79,7 @@ export class BridgeClient {
     // 기어: 페달은 관성이 있어 짧게 멈췄다 밟기가 어렵다. 그래서 낙하 빠르기는 지금 페달이 아니라 최근 몇 초의 페달을 따른다
     this.gear = this.gear === null ? ratio : this.gear + (ratio - this.gear) * (1 - Math.exp(-deltaSeconds / BRIDGE.GEAR_SECONDS));
     if (this.ended) return;
+    this.tickHazards(deltaSeconds);
     const pilot = this.pilot;
     let grid = this.collisionGrid();
     if (!pilot.piece) {
@@ -106,6 +138,10 @@ export class BridgeClient {
       if (message.planks > planksBefore) this.events.push({ type: 'planks', from: planksBefore, to: message.planks });
     } else if (message.t === 'end') {
       this.ended = message;
+    } else if (message.t === 'hazard') {
+      const hazard = { n: message.n, kind: message.kind, target: message.target, warn: message.warn, left: message.seconds, shape: message.shape };
+      this.hazards.push(hazard);
+      this.events.push({ type: 'hazard', phase: 'warn', hazard: { ...hazard }, mine: hazard.target === this.id });
     }
   }
 

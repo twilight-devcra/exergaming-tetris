@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS = {
   raidDifficulty: 3,          // 레이드 난이도 1~15 (방을 만들 때 처음 값, 대기실에서 방장이 바꾼다)
   raidTuning: {},
   bridgeTeam: 6,              // 다리: 팀 인원 (나 + 시뮬레이션 팀원)
+  bridgeHazards: true,        // 다리: 위험 요소 (한 사람에게 안개, 괴상한 조각). js/bridge/rules.js HAZARD_*
   bridgeLatencyMs: 150,       // 다리: 연결 지연 흉내 (태블릿 ↔ 중계 한 번, ms)             // 레이드 보스 값 중 난이도 값에서 손댄 것만 ({ 'KEY' | 'KEY.단계': 값 }, js/raid/boss.js RAID_TUNING)
 };
 

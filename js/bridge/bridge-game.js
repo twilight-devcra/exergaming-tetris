@@ -32,7 +32,8 @@ export class BridgeGame {
       id: index === 0 ? 'me' : `bot${index}`, index, label: index === 0 ? '나' : `${index + 1}`, color: PLAYER_COLORS[index], bot: index > 0,
     }));
     this.link = new FakeLink({ latencyMs: this.settings.bridgeLatencyMs ?? 150, random });
-    this.referee = new BridgeReferee({ width: this.width, players: this.players, send: (to, message) => this.link.post('ref', to, message, 1) });
+    this.referee = new BridgeReferee({ width: this.width, players: this.players, send: (to, message) => this.link.post('ref', to, message, 1),
+      hazards: this.settings.bridgeHazards ?? true, random });
     this.link.attach('ref', (from, message) => this.referee.onMessage(from, message), false);
     this.clients = this.players.map((player) => {
       const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919,

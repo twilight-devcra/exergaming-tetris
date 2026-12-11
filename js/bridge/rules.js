@@ -1,7 +1,7 @@
 // 다리 (협동, 한 보드): 여러 명이 넓은 보드 하나에서 각자 자기 블록을 움직여 넓은 줄을 지운다.
 // 지운 줄이 다리 판자가 되고, 쉬지 않고 걷는 친구가 그 다리를 건넌다. 다리 끝에 닿아 버티지 못하면 판이 끝난다.
 // 이 파일: 보드 크기, 값, 블록 하나를 움직이는 규칙 (Pilot). 화면·연결과 무관해서 Node 에서도 돈다.
-import { pieceCells, KICKS_I, KICKS_JLSTZ, PIECE_TYPES, seededRandom } from '../engine.js';
+import { pieceCells, KICKS_I, KICKS_JLSTZ, PIECE_TYPES, seededRandom, isWeird, boxSizeOf } from '../engine.js';
 
 export const BRIDGE = {
   COLS_PER_PLAYER: 6,      // 한 사람 몫의 칸 (6명이면 36칸)
@@ -25,7 +25,20 @@ export const BRIDGE = {
   EDGE_GRACE: 3,
   // 넓은 줄은 다 채우기 어렵다: 팀이 클수록 한 줄에 빈칸을 몇 개까지 남겨도 지워진다 (사람 수 → 빈칸)
   GAPS_BY_TEAM: [0, 0, 1, 1, 1, 1, 2],
+  // 위험 요소: 한 사람(구역)에게만 온다. 심판이 고르고 WARN 초 전에 모두에게 알린다. 같은 사람에게 두 번 잇달아 오지 않는다
+  HAZARD_FIRST: 20,          // 첫 위험까지 (초)
+  HAZARD_EVERY: [22, 32],    // 그 뒤 간격 (초, 이 사이에서 고른다)
+  HAZARD_WARN: 3,            // 미리 알림 (초)
+  HAZARD_KINDS: ['fog', 'weird'],
+  FOG_SECONDS: 14,           // 안개: 그 사람 태블릿에서만 자기 구역 아래쪽이 가려진다
+  FOG_ROWS: 9,               //       가려지는 줄 수 (보이는 18줄 중 아래부터)
+  WEIRD_SHOW_SECONDS: 10,    // 괴상한 조각: 다음 블록 하나가 큰 이상한 모양이 된다 (표시는 이만큼, 블록은 놓을 때까지)
 };
+
+// 안개가 덮는 줄: 보드 맨 아래 FOG_ROWS 줄
+export const FOG_TOP = BRIDGE.VISIBLE_ROWS + BRIDGE.HIDDEN_ROWS - BRIDGE.FOG_ROWS;
+// 괴상한 조각의 벽 차기: 제자리, 옆으로 한두 칸, 한 칸 위 (y 는 위키 표기: +y = 위)
+const KICKS_WEIRD = [[0, 0], [-1, 0], [1, 0], [0, 1], [-2, 0], [2, 0], [0, 2]];
 
 export const gapsAllowed = (players) => BRIDGE.GAPS_BY_TEAM[Math.max(0, Math.min(6, players))] ?? 0;
 export const rowClears = (row, gaps) => row.filter((cell) => !cell).length <= gaps && row.some(Boolean);
@@ -104,7 +117,7 @@ export class Pilot {
   }
 
   place(grid, zone, type) {
-    const home = Math.round(zone.center - (type === 'I' || type === 'O' ? 2 : 1.5));
+    const home = Math.round(zone.center - boxSizeOf(type) / 2);
     for (let offset = 0; offset < zone.end - zone.start; offset++) {
       for (const x of offset ? [home - offset, home + offset] : [home]) {
         const piece = { type, rotation: 0, x, y: 0 };
@@ -123,7 +136,7 @@ export class Pilot {
   }
 
   hold(grid, zone) {
-    if (!this.piece || this.holdUsed) return false;
+    if (!this.piece || this.holdUsed || isWeird(this.piece.type)) return false; // 괴상한 조각은 보관해서 피할 수 없다
     const current = this.piece.type;
     this.piece = null;
     const ok = this.holdType ? this.place(grid, zone, this.holdType) : this.spawn(grid, zone);
@@ -156,7 +169,7 @@ export class Pilot {
     if (!this.piece || this.piece.type === 'O') return false;
     const from = this.piece.rotation;
     const to = (from + direction + 4) % 4;
-    const kicks = (this.piece.type === 'I' ? KICKS_I : KICKS_JLSTZ)[`${from}>${to}`];
+    const kicks = isWeird(this.piece.type) ? KICKS_WEIRD : (this.piece.type === 'I' ? KICKS_I : KICKS_JLSTZ)[`${from}>${to}`];
     for (const [kickX, kickY] of kicks) {
       const rotated = { ...this.piece, rotation: to, x: this.piece.x + kickX, y: this.piece.y - kickY };
       if (fitsGrid(grid, rotated)) {

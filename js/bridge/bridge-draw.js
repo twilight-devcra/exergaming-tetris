@@ -1,7 +1,17 @@
 // 다리 모드 화면: 위 = 다리 장면 (판자, 걷는 친구, 낭떠러지), 아래 = 넓은 보드 하나, 양옆 = 내 홀드·페달 | 다음 블록.
 // 보드: 구역 경계는 점선, 내 구역은 살짝 밝게. 팀원의 떨어지는 블록은 반투명 + 그 사람 색 테두리 + 번호표.
 import { THEME, withAlpha } from '../draw.js';
-import { BRIDGE, BOARD_ROWS, cellsOf } from './rules.js';
+import { BRIDGE, BOARD_ROWS, FOG_TOP, cellsOf } from './rules.js';
+
+// 위험 요소 글 (알림 / 시작). mine = 내가 걸렸을 때, others = 팀원이 걸렸을 때
+const HAZARD_WORDS = {
+  fog: { title: '안개', mine: '내 구역 아래가 안 보여요 · 친구가 알려 줘요', others: '그 친구는 아래가 안 보여요 · 알려 주세요!' },
+  weird: { title: '괴상한 조각', mine: '다음 블록이 이상한 모양! · 놓을 자리를 찾아요', others: '큰 조각이 와요 · 자리를 같이 찾아 주세요' },
+};
+// 안개 구름 색 (테마와 상관없이 같은 구름)
+const FOG_COLOR = '#d5dde6';
+const FOG_SHADE = '#aab6c4';
+const FOG_LABEL = '#6f7d8c';
 
 const STRIP_ROWS = 5;
 const SIDE_CELLS = 4.4;
@@ -74,6 +84,17 @@ export class BridgeView {
         this.effects.push({ kind: 'landed', cells: event.cells, color: who?.color || THEME.text, start: this.time, until: this.time + 0.35 });
       } else if (event.type === 'place') {
         this.shake = Math.max(this.shake, 0.05);
+      } else if (event.type === 'hazard') {
+        // 알림: 누구에게 무엇이 오는지. 시작: 내가 걸렸으면 한 번 더 크게
+        const who = this.game.players.find((player) => player.id === event.hazard.target);
+        const words = HAZARD_WORDS[event.hazard.kind];
+        if (!who || !words) continue;
+        if (event.phase === 'warn') {
+          this.effects.push({ kind: 'callout', text: event.mine ? `곧 ${words.title}!` : `${who.label}번에게 ${words.title}`,
+            sub: event.mine ? words.mine : words.others, color: who.color, start: this.time, until: this.time + 2.4 });
+        } else if (event.mine) {
+          this.shake = Math.max(this.shake, 0.2);
+        }
       }
     }
   }
@@ -441,6 +462,74 @@ export class BridgeView {
     }
     context.globalAlpha = 1;
     this.particles = this.particles.filter((particle) => particle.age < particle.life);
+    this.drawHazards(painter, board, cell, cellX, cellY);
+  }
+
+  // 위험 요소: 알림 중이면 그 구역 테두리가 깜빡이고 위에 남은 초. 안개는 걸린 사람 태블릿에서만 아래쪽을 덮는다
+  // (팀원 태블릿에는 옅은 안개 + 글자만: 그 친구가 못 보는 곳을 알려 줄 수 있게)
+  drawHazards(painter, board, cell, cellX, cellY) {
+    const game = this.game;
+    const context = painter.context;
+    for (const hazard of game.me.hazards) {
+      const index = game.players.findIndex((player) => player.id === hazard.target);
+      const words = HAZARD_WORDS[hazard.kind];
+      if (index < 0 || !words) continue;
+      const zone = game.clients[index].zone;
+      const x = cellX(zone.start);
+      const width = (zone.end - zone.start) * cell;
+      const color = game.players[index].color;
+      const mine = index === 0;
+      if (hazard.warn > 0) {
+        const blink = 0.5 + 0.5 * Math.sin(this.time * 12);
+        context.strokeStyle = withAlpha(color, 0.4 + 0.6 * blink);
+        context.lineWidth = 3;
+        context.strokeRect(x + 1.5, board.y + 1.5, width - 3, board.height - 3);
+        painter.text(`${words.title} ${Math.ceil(hazard.warn)}`, x + width / 2, board.y + cell * 1.4,
+          { size: 0.55, display: true, align: 'center', color });
+        continue;
+      }
+      if (hazard.kind === 'fog') {
+        const top = cellY(FOG_TOP);
+        const height = board.y + board.height - top;
+        const fade = clamp(hazard.left / 0.6, 0, 1); // 끝날 때 걷힌다
+        if (mine) this.drawFog(context, x, top, width, height, cell, fade);
+        else {
+          context.fillStyle = withAlpha(FOG_COLOR, 0.28 * fade);
+          context.fillRect(x, top, width, height);
+        }
+        context.globalAlpha = fade;
+        painter.text(mine ? '안개' : `안개 · ${game.players[index].label}번은 안 보여요`, x + width / 2, top + cell * 0.75,
+          { size: mine ? 0.6 : 0.4, display: mine, hud: true, weight: 700, align: 'center', color: mine ? FOG_LABEL : color });
+        context.globalAlpha = 1;
+      } else if (hazard.kind === 'weird') {
+        painter.text(words.title, x + width / 2, board.y + cell * 1.4, { size: 0.5, display: true, align: 'center', color });
+      }
+    }
+  }
+
+  // 안개 구름: 안개 줄 위로 한 칸만큼 흐리게 번지고, 안개 줄부터는 불투명. 둥근 덩어리가 천천히 옆으로 흐른다
+  drawFog(context, x, y, width, height, cell, fade) {
+    context.save();
+    context.beginPath();
+    context.rect(x, y - cell, width, height + cell);
+    context.clip();
+    context.globalAlpha = fade;
+    const edge = context.createLinearGradient(0, y - cell, 0, y);
+    edge.addColorStop(0, withAlpha(FOG_COLOR, 0));
+    edge.addColorStop(1, FOG_COLOR);
+    context.fillStyle = edge;
+    context.fillRect(x, y - cell, width, cell);
+    context.fillStyle = FOG_COLOR; // 불투명: 안개 속 칸은 전혀 보이지 않는다
+    context.fillRect(x, y, width, height);
+    for (let i = 0; i < 9; i++) {
+      const drift = ((this.time * cell * (0.3 + (i % 3) * 0.15) + i * width * 0.37) % (width + cell * 4)) - cell * 2;
+      const puffY = y + ((i * 0.41) % 1) * height;
+      context.fillStyle = withAlpha(i % 2 ? '#ffffff' : FOG_SHADE, 0.35);
+      context.beginPath();
+      context.arc(x + drift, puffY, cell * (1.2 + (i % 4) * 0.4), 0, Math.PI * 2);
+      context.fill();
+    }
+    context.restore();
   }
 
   drawTag(painter, cells, cellX, cellY, cell, label, color) {

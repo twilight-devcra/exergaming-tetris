@@ -20,8 +20,26 @@ const PIECE_SHAPES = {
   L: { boxSize: 3, cells: [[2, 0], [0, 1], [1, 1], [2, 1]] },
 };
 
+// 다리 모드의 괴상한 조각 (위험 요소): 7개 묶음에서는 나오지 않고, 심판이 한 사람에게 하나씩 준다 (js/bridge/rules.js WEIRD_TYPES)
+const WEIRD_SHAPES = {
+  plus: { boxSize: 3, cells: [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]] },
+  cup: { boxSize: 3, cells: [[0, 0], [2, 0], [0, 1], [1, 1], [2, 1]] },
+  stairs: { boxSize: 3, cells: [[0, 0], [0, 1], [1, 1], [1, 2], [2, 2]] },
+  ring: { boxSize: 3, cells: [[0, 0], [1, 0], [2, 0], [0, 1], [2, 1], [0, 2], [1, 2], [2, 2]] },
+  hook: { boxSize: 4, cells: [[0, 0], [0, 1], [0, 2], [0, 3], [1, 3], [2, 3]] },
+  bigT: { boxSize: 5, cells: [[0, 1], [1, 1], [2, 1], [3, 1], [4, 1], [2, 2], [2, 3]] },
+};
+export const WEIRD_TYPES = Object.keys(WEIRD_SHAPES);
+export const isWeird = (type) => Object.hasOwn(WEIRD_SHAPES, type);
+export const boxSizeOf = (type) => (PIECE_SHAPES[type] || WEIRD_SHAPES[type]).boxSize;
+
 // 회전 상태마다 칸 목록을 미리 만든다
 const ROTATED_CELLS = {};
+for (const [type, shape] of Object.entries(WEIRD_SHAPES)) {
+  const states = [shape.cells];
+  for (let rotation = 1; rotation < 4; rotation++) states.push(states[rotation - 1].map(([x, y]) => [shape.boxSize - 1 - y, x]));
+  ROTATED_CELLS[type] = states;
+}
 for (const type of PIECE_TYPES) {
   const { boxSize, cells } = PIECE_SHAPES[type];
   const states = [cells];

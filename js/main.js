@@ -300,6 +300,7 @@ const App = {
       raid: this.isRaidMode() ? this.raid : null,
       bridgeTeam: this.settings.bridgeTeam,
       bridgeLatencyMs: this.settings.bridgeLatencyMs,
+      bridgeHazards: this.settings.bridgeHazards,
     };
   },
 
@@ -530,6 +531,10 @@ const App = {
       this.settings.showSimulator = event.target.checked;
       this.saveAndRenderSettings();
     };
+    $('#set-bridgeHazards').onchange = (event) => {
+      this.settings.bridgeHazards = event.target.checked;
+      this.saveAndRenderSettings();
+    };
     $('#btn-export').onclick = () => {
       const blob = new Blob(['﻿' + gamesCsv()], { type: 'text/csv' });
       const link = document.createElement('a');
@@ -592,6 +597,7 @@ const App = {
       $(`#set-${field}`).value = this.settings[field];
     }
     $('#set-showSimulator').checked = this.settings.showSimulator;
+    $('#set-bridgeHazards').checked = this.settings.bridgeHazards;
     $('#set-raidRelay').value = this.settings.raidRelay;
     // 보스 값: 고른 난이도의 값 + 손댄 값 (노란색)
     const level = this.settings.raidDifficulty;

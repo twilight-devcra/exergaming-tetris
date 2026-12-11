@@ -4,10 +4,17 @@
 // (블록을 옮기거나 거절하지 않는다: 놓은 사람이 본 자리 그대로).
 // 지금은 한 태블릿 안에서 돈다 (js/bridge/bridge-game.js). 나중에 중계 서버나 방장 태블릿에서 그대로 돌릴 수 있게 화면·시계와 무관하다.
 import { BRIDGE, BOARD_ROWS, emptyGrid, emptyRow, shiftAfterClear, gapsAllowed, rowClears, zoneOf } from './rules.js';
+import { WEIRD_TYPES } from '../engine.js';
 
 export class BridgeReferee {
   // send(to, message): to = 사람 id 또는 '*'
-  constructor({ width, players, send }) {
+  // hazards: 위험 요소를 내보내는가. random: 위험 고르기용 (0~1)
+  constructor({ width, players, send, hazards = true, random = Math.random }) {
+    this.hazards = hazards;
+    this.random = random;
+    this.hazardAt = BRIDGE.HAZARD_FIRST; // 다음 위험을 알릴 시각
+    this.hazardN = 0;
+    this.lastTarget = null;
     this.width = width;
     this.players = players.map((player) => player.id);
     this.gaps = gapsAllowed(players.length);
@@ -116,6 +123,22 @@ export class BridgeReferee {
     }
     this.bridgeTimer -= deltaSeconds;
     if (this.bridgeTimer <= 0) this.sendBridge();
+    if (this.hazards && this.t >= this.hazardAt) this.sendHazard();
+  }
+
+  // 위험 요소 하나: 한 사람을 골라 (방금 받은 사람은 빼고) 모두에게 알린다. 시작은 HAZARD_WARN 초 뒤
+  sendHazard() {
+    const [low, high] = BRIDGE.HAZARD_EVERY;
+    this.hazardAt = this.t + low + this.random() * (high - low);
+    const candidates = this.players.length > 1 ? this.players.filter((id) => id !== this.lastTarget) : this.players;
+    const target = candidates[Math.floor(this.random() * candidates.length)];
+    const kind = BRIDGE.HAZARD_KINDS[Math.floor(this.random() * BRIDGE.HAZARD_KINDS.length)];
+    this.lastTarget = target;
+    const hazard = { t: 'hazard', n: ++this.hazardN, kind, target, warn: BRIDGE.HAZARD_WARN,
+      seconds: kind === 'fog' ? BRIDGE.FOG_SECONDS : BRIDGE.WEIRD_SHOW_SECONDS };
+    if (kind === 'weird') hazard.shape = WEIRD_TYPES[Math.floor(this.random() * WEIRD_TYPES.length)];
+    this.stats.hazards = (this.stats.hazards || 0) + 1;
+    this.send('*', hazard);
   }
 
   sendBridge() {
