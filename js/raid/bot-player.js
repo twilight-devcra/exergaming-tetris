@@ -3,9 +3,13 @@
 import { Hazards, BOMB, countBombs } from './hazards.js';
 import { Engine, pieceCells, gravityRowsPerSecond, BOARD_WIDTH, BOARD_HEIGHT, VISIBLE_ROWS, HIDDEN_ROWS } from '../engine.js';
 
-// 놓을 수 있는 자리를 모두 따져 점수 순으로 (줄 지우기 + 구멍 적게 + 낮게)
+// 놓을 수 있는 자리를 모두 따져 점수 순으로. 놓은 뒤 보드 모양을 매긴다 (널리 쓰이는 네 가지 값과 가중치):
+// 지운 줄 +0.76, 기둥 높이 합 -0.51, 구멍 -0.36, 울퉁불퉁(이웃 기둥 높이 차 합) -0.18. 폭탄 줄을 지우면 +1.2 (해체)
+// 예전 점수(구멍 -4, 가장 높은 기둥만 -1, 울퉁불퉁 없음)는 구멍을 너무 꺼려 좁고 높은 탑을 쌓았다
+export const PLACEMENT_WEIGHTS = { lines: 0.76, height: -0.51, holes: -0.36, bumps: -0.18, bombs: 1.2 };
 export function placements(engine) {
   const piece = engine.piece;
+  const weights = PLACEMENT_WEIGHTS;
   const found = [];
   for (let rotation = 0; rotation < 4; rotation++) {
     for (let x = -2; x < BOARD_WIDTH; x++) {
@@ -14,20 +18,26 @@ export function placements(engine) {
       let y = candidate.y;
       while (engine.fits({ ...candidate, y: y + 1 })) y++;
       const cells = pieceCells(piece.type, rotation).map(([cx, cy]) => [x + cx, y + cy]);
-      const grid = engine.grid.map((row) => [...row]);
-      for (const [cx, cy] of cells) if (cy >= 0) grid[cy][cx] = 'X';
-      const fullRows = grid.filter((row) => row.every(Boolean));
+      const placed = engine.grid.map((row) => [...row]);
+      for (const [cx, cy] of cells) if (cy >= 0) placed[cy][cx] = 'X';
+      const fullRows = placed.filter((row) => row.every(Boolean));
       const full = fullRows.length;
       const bombs = fullRows.reduce((sum, row) => sum + row.filter((cell) => cell === BOMB).length, 0); // 폭탄 줄을 지우면 해체
-      let holes = 0, height = 0;
+      // 꽉 찬 줄을 지운 뒤의 보드로 매긴다
+      const grid = placed.filter((row) => !row.every(Boolean));
+      let holes = 0, total = 0, bumps = 0, previous = null;
       for (let col = 0; col < BOARD_WIDTH; col++) {
-        let seen = false;
+        let height = 0;
         for (let row = 0; row < grid.length; row++) {
-          if (grid[row][col]) { if (!seen) height = Math.max(height, grid.length - row); seen = true; }
-          else if (seen) holes++;
+          if (grid[row][col]) { if (!height) height = grid.length - row; }
+          else if (height) holes++;
         }
+        total += height;
+        if (previous !== null) bumps += Math.abs(height - previous);
+        previous = height;
       }
-      found.push({ value: full * 10 + bombs * 12 - holes * 4 - height, rotation, x });
+      const value = weights.lines * full + weights.height * total + weights.holes * holes + weights.bumps * bumps + weights.bombs * bombs;
+      found.push({ value, rotation, x });
     }
   }
   return found.sort((a, b) => b.value - a.value);
@@ -177,7 +187,7 @@ export class BotPlayer {
 }
 
 // 사람은 목표 RPM 에서 블록 하나에 1.5바퀴 (설정 기본값) → 목표 60 이면 초당 0.67개. 봇은 페달(ratio) 1 에서 이만큼
-BotPlayer.PIECES_PER_SECOND = 0.6; // 사람보다 조금 느리게: 봇만으로는 대개 못 이긴다 (RAID.BOT_PIECES_PER_SECOND 가 덮어쓴다)
+BotPlayer.PIECES_PER_SECOND = 0.4; // 사람보다 조금 느리게: 봇만으로는 대개 못 이긴다 (RAID.BOT_PIECES_PER_SECOND 가 덮어쓴다)
 BotPlayer.MAX_STOCK = 3;
 BotPlayer.THINK = 0.7;     // 블록마다 생각하는 시간 (초, skill 1 기준)
-BotPlayer.MISTAKES = 0.05; // 덜 좋은 자리에 놓는 확률 (skill 1 기준). 봇 하나가 3분에 약 2,800 피해 (보스 몫 3,240 보다 조금 적게), 쓰러짐 2번쯤 (RAID.BOT_MISTAKES 가 덮어쓴다)
+BotPlayer.MISTAKES = 0.15; // 덜 좋은 자리에 놓는 확률 (skill 1 기준). 봇 하나가 3분에 약 2,800 피해 (보스 몫 3,240 보다 조금 적게), 쓰러짐 2번쯤 (RAID.BOT_MISTAKES 가 덮어쓴다)
