@@ -9,8 +9,9 @@ export const BRIDGE = {
   VISIBLE_ROWS: 18,
   HIDDEN_ROWS: 2,
   // 낙하: 페달만 정한다. 초당 줄 = CREEP + PEDAL × 기어. 아래 키(빨리 내리기)도 세게 떨어뜨리기도 없다
-  // 기어 = 페달 비율을 GEAR_SECONDS 시정수로 천천히 따라가는 값 (약 최근 8초의 평균). 페달은 관성이 있어 블록마다 늦추고 높일 수 없다
-  GEAR_SECONDS: 4,
+  // 기어 = 페달 비율을 GEAR_SECONDS 시정수로 따라가는 값 (약 최근 4초의 평균). 페달은 관성이 있어 블록마다 늦추고 높일 수 없다.
+  // 따라가는 페달 비율은 MAX_RATIO 에서 자른다: 그보다 빨리 밟아도 (A/D 키를 마구 눌러도) 기어가 MAX 위로 쌓여 오래 버티지 않는다
+  GEAR_SECONDS: 2,
   CREEP_ROWS: 0.3,
   PEDAL_ROWS: 4.5,
   MAX_RATIO: 1.4,
@@ -19,24 +20,175 @@ export const BRIDGE = {
   // 다리: 처음 판자, 지운 줄 수마다 판자 (여러 줄을 한 번에 지우면 더 많이)
   START_PLANKS: 8,
   PLANKS_FOR_LINES: [0, 1, 3, 5, 8],
-  // 걷는 속도 (판자/초) = WALK_START + WALK_RAMP × 시간. 끝에 닿으면 EDGE_GRACE 초 버틴다
-  WALK_START: 0.08,
-  WALK_RAMP: 0.0012,
+  // 걷는 속도 (판자/초): 내내 같다 (빨라지면 판 길이가 정해져 버린다). 끝에 닿으면 EDGE_GRACE 초 버틴다
+  // 페달 낙하로는 한 사람이 분에 블록 15개쯤이 끝이라 팀은 분에 9줄쯤 (0.15/초)이 끝이다. 걷기는 그보다 느리다.
+  // 보드가 한 사람 몫(6칸)보다 넓으면 (혼자서 10칸) 그만큼 느리게: walkSpeed()
+  WALK_SPEED: 0.10,
+  // 물이 차오르는 빠르기: 팀이 물보다 LEAD_FREE 칸 넘게 앞서 있으면 넘는 칸마다 LEAD_GAIN 씩 빨라진다 (MAX 까지): 계단을 마냥 쌓아 둘 수 없다.
+  // 못 따라오는 팀에게는 늘 기본 빠르기다 (더 어려워지지 않는다)
+  LEAD_FREE: 15,
+  LEAD_GAIN: 0.015,
+  MAX_SPEED: 0.25,
   EDGE_GRACE: 3,
-  // 넓은 줄은 다 채우기 어렵다: 팀이 클수록 한 줄에 빈칸을 몇 개까지 남겨도 지워진다 (사람 수 → 빈칸)
-  GAPS_BY_TEAM: [0, 0, 1, 1, 1, 1, 2],
-  // 위험 요소: 한 사람(구역)에게만 온다. 심판이 고르고 WARN 초 전에 모두에게 알린다. 같은 사람에게 두 번 잇달아 오지 않는다
+  // 넓은 줄은 다 채우기 어렵다: 팀이 클수록 한 줄에 빈칸을 몇 개까지 남겨도 지워진다 (사람 수 → 빈칸, 0 = 사람 없음 자리)
+  GAPS_BY_TEAM: [0, 0, 0, 0, 1, 1, 2],
+  // 위험 요소: 구역(사람)마다 온다. 심판이 고르고 WARN 초 전에 모두에게 알린다. 같은 사람에게 두 번 잇달아 오지 않는다
+  // 시간이 갈수록 어려워지는 것은 위험 요소다: HAZARD_RAMP 초 동안 간격이 줄고 안개가 길고 높아진다 (…_LATE 까지),
+  // 그리고 HAZARD_MORE_EVERY 초마다 한 번에 걸리는 사람이 한 명씩 는다 (한 명은 늘 빼고). 그래서 판은 끝없이 어려워진다
   HAZARD_FIRST: 20,          // 첫 위험까지 (초)
-  HAZARD_EVERY: [22, 32],    // 그 뒤 간격 (초, 이 사이에서 고른다)
+  HAZARD_RAMP: 300,
+  HAZARD_EVERY: [22, 32],    // 위험 사이 간격 (초, 이 사이에서 고른다): 처음
+  HAZARD_EVERY_LATE: [8, 12],//                                          RAMP 뒤
+  HAZARD_MORE_EVERY: 180,
   HAZARD_WARN: 3,            // 미리 알림 (초)
-  HAZARD_KINDS: ['fog', 'weird'],
-  FOG_SECONDS: 14,           // 안개: 그 사람 태블릿에서만 자기 구역 아래쪽이 가려진다
-  FOG_ROWS: 9,               //       가려지는 줄 수 (보이는 18줄 중 아래부터)
+  HAZARD_KINDS: ['fog', 'weird', 'rock'],
+  FOG_SECONDS: [14, 20],     // 안개: 그 사람 태블릿에서만 자기 구역 아래쪽이 가려진다 (처음, RAMP 뒤)
+  FOG_ROWS: [9, 13],         //       가려지는 줄 수 (보이는 18줄 중 아래부터; 처음, RAMP 뒤)
   WEIRD_SHOW_SECONDS: 10,    // 괴상한 조각: 다음 블록 하나가 큰 이상한 모양이 된다 (표시는 이만큼, 블록은 놓을 때까지)
+  // 바위 (보드 전체, 한 사람을 고르지 않는다): 보드 꼭대기에 작은 바위 여러 개가 흩어져 ROCK_HANG 초 매달려 있다가
+  // (모두가 보고 자리를 미리 다듬는다) 하나씩 ROCK_STAGGER 초 간격으로 ROCK_FALL_ROWS 줄/초로 떨어져 보드에 박힌다.
+  // 매달린 동안은 아무것과도 부딪히지 않는다. 구역 경계에 걸치기도 한다. 줄을 채우는 칸이기도 하다.
+  // 바위 수 = ROCK_BASE + (보드 폭 / 6칸 − 1) × ROCK_PER_ZONE (둘 다 처음 → RAMP 뒤). 세질수록 늘고, 보드가 넓을수록 많다.
+  // 좁은 보드에 다 안 들어가면 들어가는 만큼만 (바위 사이 한 칸)
+  ROCK_HANG: 8,
+  ROCK_FALL_ROWS: 30,
+  ROCK_STAGGER: 0.25,
+  ROCK_BASE: [1.5, 3],
+  ROCK_PER_ZONE: [0.5, 0.9],
+  ROCK_CELLS: [5, 6],        // 바위 하나의 칸 수 (이 사이에서 고른다)
+  ROCK_MAX_WIDTH: 3,
+  ROCK_MAX_HEIGHT: 3,
 };
 
-// 안개가 덮는 줄: 보드 맨 아래 FOG_ROWS 줄
-export const FOG_TOP = BRIDGE.VISIBLE_ROWS + BRIDGE.HIDDEN_ROWS - BRIDGE.FOG_ROWS;
+// 바위 칸 (보드 칸에 적는 값). 사람 번호('0'~'5')와 겹치지 않는다
+export const ROCK = 'R';
+
+// 바위 모양: 한 칸에서 시작해 옆 칸을 무작위로 붙여 간다 (울퉁불퉁하게 이어진 덩어리). 왼쪽 위가 (0, 0)
+export function rockShape(size, random, maxWidth = BRIDGE.ROCK_MAX_WIDTH, maxHeight = BRIDGE.ROCK_MAX_HEIGHT) {
+  const cells = [[Math.floor(maxWidth / 2), maxHeight - 1]];
+  const has = (x, y) => cells.some(([cx, cy]) => cx === x && cy === y);
+  while (cells.length < size) {
+    const frontier = [];
+    for (const [x, y] of cells) {
+      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (nx >= 0 && nx < maxWidth && ny >= 0 && ny < maxHeight && !has(nx, ny)) frontier.push([nx, ny]);
+      }
+    }
+    if (!frontier.length) break;
+    cells.push(frontier[Math.floor(random() * frontier.length)]);
+  }
+  const minX = Math.min(...cells.map(([x]) => x));
+  const minY = Math.min(...cells.map(([, y]) => y));
+  return cells.map(([x, y]) => [x - minX, y - minY]);
+}
+
+// 바위 칸들이 이 보드 자리에 들어가는가 (보드 위로 튀어나온 칸은 괜찮다)
+export function rockFits(grid, cells, x, y) {
+  return cells.every(([cx, cy]) => {
+    const gx = x + cx;
+    const gy = y + cy;
+    return gx >= 0 && gx < grid[0].length && gy < grid.length && (gy < 0 || !grid[gy][gx]);
+  });
+}
+
+// 떠 있는 칸 떨어뜨리기: 구역을 비우면 (한 구역의 칸만 지운다) 옆 구역에 걸쳐 있던 블록이 공중에 남는다.
+// 바닥(맨 아래 줄)까지 칸으로 이어지지 않은 덩어리(상하좌우로 붙은 칸 묶음)는 모양 그대로 막힐 때까지 떨어진다.
+// 아래쪽 덩어리부터. grid 를 바꾸고, 옮긴 것을 차례대로 [{ cells (옮기기 전), dy }] 로 돌려준다 (같은 차례로 다시 하면 같은 보드)
+export function settleFloating(grid) {
+  const height = grid.length;
+  const width = grid[0].length;
+  const moves = [];
+  for (let pass = 0; pass < 8; pass++) {
+    const seen = grid.map((row) => row.map(() => false));
+    const flood = (startX, startY) => {
+      const cells = [];
+      const stack = [[startX, startY]];
+      seen[startY][startX] = true;
+      while (stack.length) {
+        const [x, y] = stack.pop();
+        cells.push([x, y]);
+        for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+          if (nx < 0 || nx >= width || ny < 0 || ny >= height || seen[ny][nx] || !grid[ny][nx]) continue;
+          seen[ny][nx] = true;
+          stack.push([nx, ny]);
+        }
+      }
+      return cells;
+    };
+    for (let x = 0; x < width; x++) if (grid[height - 1][x] && !seen[height - 1][x]) flood(x, height - 1);
+    const floating = [];
+    for (let y = height - 1; y >= 0; y--) for (let x = 0; x < width; x++) if (grid[y][x] && !seen[y][x]) floating.push(flood(x, y));
+    if (!floating.length) break;
+    // 아래쪽 덩어리부터 (위 덩어리가 그 위에 내려앉게)
+    floating.sort((a, b) => Math.max(...b.map(([, y]) => y)) - Math.max(...a.map(([, y]) => y)));
+    for (const cells of floating) {
+      const dy = applyFall(grid, cells, null);
+      if (dy) moves.push({ cells, dy });
+    }
+  }
+  return moves;
+}
+
+// 덩어리 하나를 떨어뜨린다: dy 를 주면 그만큼, 없으면 막힐 때까지. 떨어진 줄 수를 돌려준다
+export function applyFall(grid, cells, dy) {
+  const owners = cells.map(([x, y]) => grid[y][x]);
+  for (const [x, y] of cells) grid[y][x] = null;
+  if (dy === null) {
+    dy = 0;
+    while (cells.every(([x, y]) => y + dy + 1 < grid.length && !grid[y + dy + 1][x])) dy++;
+  }
+  cells.forEach(([x, y], i) => { grid[y + dy][x] = owners[i]; });
+  return dy;
+}
+
+// 바위 무리: count 개를 [from, to) 칸 안에 겹치지 않게 흩어 놓는다 (사이 간격은 무작위). 돌려주는 것 [{ cells, x }] (매단 자리)
+export function rockCluster(count, from, to, random) {
+  const rocks = [];
+  let used = 0;
+  for (let i = 0; i < count; i++) {
+    const [low, high] = BRIDGE.ROCK_CELLS;
+    const cells = rockShape(low + Math.floor(random() * (high - low + 1)), random);
+    const width = Math.max(...cells.map(([x]) => x)) + 1;
+    if (used + width + (rocks.length ? 1 : 0) > to - from) break; // 자리가 모자라면 그만 (바위 사이는 한 칸 이상 띄운다)
+    used += width + (rocks.length ? 1 : 0);
+    rocks.push({ cells, width });
+  }
+  // 남는 칸을 바위 사이와 양 끝에 무작위로 나눈다
+  const gaps = Array(rocks.length + 1).fill(0);
+  for (let left = to - from - used; left > 0; left--) gaps[Math.floor(random() * gaps.length)]++;
+  let x = from + gaps[0];
+  return rocks.map((rock, i) => {
+    const placed = { cells: rock.cells, x };
+    x += rock.width + 1 + gaps[i + 1];
+    return placed;
+  });
+}
+
+// 바위가 지금 떨어지면 어디에 멈추는가 (y). 맨 위에서도 막혀 있으면 0
+export function rockLandingY(grid, cells, x) {
+  let y = 0;
+  while (rockFits(grid, cells, x, y + 1)) y++;
+  return y;
+}
+
+// 위험의 세기: p = 세기 (0 = 처음, 1 = 끝없이 모드 RAMP 뒤, 1보다 크면 더 세게), extra = 한 번에 더 걸리는 사람 수.
+// 돌려주는 것: 다음 위험까지 간격 [낮음, 높음], 안개 초·줄, 걸리는 사람 수, 바위 칸 수
+// 끝없이 모드는 시간으로 (endlessHazardPlan), 노선은 간 거리로 (심판이 정한다)
+export const endlessHazardPlan = (t, players) => hazardPlan(Math.min(1, t / BRIDGE.HAZARD_RAMP), Math.floor(t / BRIDGE.HAZARD_MORE_EVERY), players);
+export function hazardPlan(p, extra, players, width = boardWidth(players)) {
+  p = Math.max(0, Math.min(1.5, p));
+  const mix = ([early, late]) => early + (late - early) * p;
+  return {
+    fogSeconds: Math.round(mix(BRIDGE.FOG_SECONDS)),
+    every: [Math.max(4, mix([BRIDGE.HAZARD_EVERY[0], BRIDGE.HAZARD_EVERY_LATE[0]])), Math.max(6, mix([BRIDGE.HAZARD_EVERY[1], BRIDGE.HAZARD_EVERY_LATE[1]]))],
+    fogRows: Math.min(14, Math.round(mix(BRIDGE.FOG_ROWS))),
+    targets: Math.max(1, Math.min(players - 1, 1 + extra)),
+    rockCount: Math.round(mix(BRIDGE.ROCK_BASE) + (width / BRIDGE.COLS_PER_PLAYER - 1) * mix(BRIDGE.ROCK_PER_ZONE)),
+  };
+}
+
+// 안개가 덮는 줄: 보드 맨 아래 rows 줄 (이 줄부터 아래)
+export const fogTop = (rows) => BRIDGE.VISIBLE_ROWS + BRIDGE.HIDDEN_ROWS - rows;
 // 괴상한 조각의 벽 차기: 제자리, 옆으로 한두 칸, 한 칸 위 (y 는 위키 표기: +y = 위)
 const KICKS_WEIRD = [[0, 0], [-1, 0], [1, 0], [0, 1], [-2, 0], [2, 0], [0, 2]];
 
@@ -44,6 +196,14 @@ export const gapsAllowed = (players) => BRIDGE.GAPS_BY_TEAM[Math.max(0, Math.min
 export const rowClears = (row, gaps) => row.filter((cell) => !cell).length <= gaps && row.some(Boolean);
 
 export const boardWidth = (players) => Math.max(BRIDGE.MIN_COLS, BRIDGE.COLS_PER_PLAYER * players);
+export const walkSpeed = (players) => BRIDGE.WALK_SPEED * Math.min(1, (BRIDGE.COLS_PER_PLAYER * players) / boardWidth(players));
+// 오르는 빠르기: lead = 앞에 남은 계단, done = 꼭대기까지 계단을 다 쌓았다
+export function trainSpeed(players, lead, done = false) {
+  const base = walkSpeed(players);
+  const max = BRIDGE.MAX_SPEED * (base / BRIDGE.WALK_SPEED);
+  if (done) return max;
+  return Math.min(max, base + Math.max(0, lead - BRIDGE.LEAD_FREE) * BRIDGE.LEAD_GAIN);
+}
 export const BOARD_ROWS = BRIDGE.VISIBLE_ROWS + BRIDGE.HIDDEN_ROWS;
 export const emptyGrid = (width) => Array.from({ length: BOARD_ROWS }, () => Array(width).fill(null));
 export const emptyRow = (width) => Array(width).fill(null);

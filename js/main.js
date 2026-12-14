@@ -4,6 +4,7 @@ import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
 import { VARIANTS, variantById } from './variants/index.js';
+import { LEVELS, levelById } from './bridge/levels.js';
 import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
@@ -66,6 +67,7 @@ const App = {
     this.bindTitle();
     this.bindLogin();
     this.bindLobby();
+    this.bindLevels();
     this.bindPause();
     this.bindResult();
     this.bindSettings();
@@ -91,7 +93,7 @@ const App = {
   // ---------- 화면 전환 ----------
   show(state) {
     this.state = state;
-    const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
+    const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
     if (state === 'title') $('#title-variant').textContent = variantById(this.settings.variantId).title;
     $('#simulator').classList.toggle('hidden', !this.settings.showSimulator);
@@ -170,9 +172,56 @@ const App = {
     if (this.isRaidMode()) {
       this.leaveRaid(); // 다른 학생이 타면 새로 방을 고른다
       this.openLobby();
+    } else if (this.isTrainMode()) {
+      this.openLevels();
     } else {
       this.startCountdown();
     }
+  },
+
+  // ---------- 마법사의 탑: 탑 고르기 ----------
+  isTrainMode() { return !!variantById(this.settings.variantId).bridge; },
+
+  bindLevels() {
+    $('#btn-levels-back').onclick = () => this.show('title');
+  },
+
+  // 노선마다 이 학생의 기록: 별 (가장 많이), 가장 빠른 도착. 끝없이는 가장 먼 거리
+  trainRecords(levelId) {
+    const mine = loadGames().filter((game) => game.variantId === variantById(this.settings.variantId).id && game.grade === this.player.grade
+      && game.classNo === this.player.classNo && game.studentNo === this.player.studentNo && (game.level || 0) === levelId);
+    const arrived = mine.filter((game) => game.arrived);
+    return {
+      stars: arrived.reduce((best, game) => Math.max(best, game.stars || 1), 0),
+      fastest: arrived.reduce((best, game) => Math.min(best, game.durationSec), Infinity),
+      farthest: mine.reduce((best, game) => Math.max(best, game.score), 0),
+    };
+  },
+
+  openLevels() {
+    $('#levels-player').textContent = this.playerText();
+    const options = $('#level-options');
+    options.innerHTML = '';
+    const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+    for (const level of [...LEVELS, null]) {
+      const record = this.trainRecords(level ? level.id : 0);
+      const button = document.createElement('button');
+      button.className = 'level-option';
+      button.innerHTML = level
+        ? `<span class="level-no">탑 ${level.id} · ${level.distance} m</span><span class="level-name">${level.name}</span>`
+          + `<span class="level-note">${level.note}</span>`
+          + `<span class="level-stars">${[0, 1, 2].map((i) => (i < record.stars ? '★' : '<span class="off">★</span>')).join('')}</span>`
+          + `<span class="level-best">${record.fastest < Infinity ? `가장 빨리 오름 ${clock(record.fastest)}` : '아직 못 올랐어요'}</span>`
+        : '<span class="level-no">끝없이</span><span class="level-name">끝없는 탑</span>'
+          + '<span class="level-note">꼭대기가 없어요. 마법사가 점점 세져요. 얼마나 높이 오를까요?</span>'
+          + `<span class="level-best" style="margin-top:auto">${record.farthest ? `가장 높이 ${record.farthest} m` : '첫 도전!'}</span>`;
+      button.onclick = () => {
+        this.trainLevel = level ? level.id : 0;
+        this.startCountdown();
+      };
+      options.append(button);
+    }
+    this.show('levels');
   },
 
   // ---------- 레이드 대기실 ----------
@@ -301,6 +350,7 @@ const App = {
       bridgeTeam: this.settings.bridgeTeam,
       bridgeLatencyMs: this.settings.bridgeLatencyMs,
       bridgeHazards: this.settings.bridgeHazards,
+      bridgeLevel: this.trainLevel || 0,
     };
   },
 
@@ -349,6 +399,7 @@ const App = {
     const summary = this.game.summary();
     const variantId = this.settings.variantId;
     const previousBest = personalBest(variantId, this.player);
+    this.trainBefore = this.isTrainMode() ? this.trainRecords(this.trainLevel || 0) : null; // 탑: 이 탑의 지난 기록
     const record = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       startedAt: Date.now() - Math.round(summary.durationSec * 1000),
@@ -375,6 +426,7 @@ const App = {
       };
     });
     $('#btn-again').onclick = () => (this.isRaidMode() ? this.openLobby() : this.startCountdown());
+    $('#btn-levels').onclick = () => this.openLevels();
     $('#btn-next').onclick = () => {
       this.leaveRaid();
       this.openLogin();
@@ -383,14 +435,23 @@ const App = {
 
   renderResult(record, previousBest) {
     const reasons = { time: '시간이 다 됐어요!', quit: '그만했어요', blocked: '블록이 꼭대기까지 쌓였어요', lockout: '블록이 꼭대기까지 쌓였어요', garbage: '방해 줄에 밀려났어요',
-      fell: '다리가 모자랐어요!' };
+      fell: '계단이 모자라 물에 잠겼어요!', arrived: '꼭대기에 올랐어요!' };
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
     const isRace = Array.isArray(record.distanceTrace);
     const isRaid = !!variantById(record.variantId).raid;
     const isBridge = !!variantById(record.variantId).bridge;
     $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace || isBridge ? ' m' : '');
-    if (isBridge) $('#result-reason').textContent = `${reasons[record.endReason] || ''} · ${record.teamSize}명이 함께 · 팀 줄 ${record.lines}`;
+    const trainLevel = isBridge ? levelById(record.level) : null;
+    $('#btn-levels').classList.toggle('hidden', !isBridge);
+    if (isBridge) $('#result-reason').textContent = `${trainLevel ? `${trainLevel.name} · ` : ''}${reasons[record.endReason] || ''} · ${record.teamSize}명이 함께 · 팀 줄 ${record.lines}`;
+    if (trainLevel && record.arrived) {
+      // 탑: 점수는 오른 시간과 별
+      const clock = `${Math.floor(record.durationSec / 60)}:${String(Math.round(record.durationSec % 60)).padStart(2, '0')}`;
+      $('#result-score').textContent = `${'★'.repeat(record.stars)}${'☆'.repeat(3 - record.stars)} ${clock}`;
+    } else if (trainLevel) {
+      $('#result-score').textContent = `${record.score} / ${trainLevel.distance} m`;
+    }
     if (isRace) $('#result-reason').textContent = `${record.place}위 / ${record.fieldSize}명 · 크래시 ${record.crashes}번 · 블록 점수 ${record.puzzleScore.toLocaleString('ko-KR')}`;
     if (isRaid) {
       const team = record.teamSize > 1 ? ` · ${record.teamSize}명이 함께` : '';
@@ -398,7 +459,6 @@ const App = {
         : record.raidResult === 'lost' ? `보스가 체력 ${record.bossHpLeft}%를 남기고 도망쳤어요${team}`
           : record.endReason === 'time' ? '레이드 결과를 받지 못했어요 (연결 끊김)' : '중간에 그만했어요';
     }
-    $('#standings-block').classList.toggle('hidden', isRaid);
     $('#result-best').classList.toggle('new-best', record.score > previousBest);
     $('#result-best').textContent = record.score > previousBest && previousBest > 0 ? '새 최고 기록!'
       : previousBest > 0 ? `내 최고 기록 ${previousBest.toLocaleString('ko-KR')}` : '첫 기록!';
@@ -410,7 +470,23 @@ const App = {
     ].concat(isRaid ? [['팀원 도움', `${record.heals}번`], ['도움 받음', `${record.helped}번`], ['보호막 깨기', record.pips], ['쓰러짐', record.downs]] : [])
       .concat(isBridge ? [['내 블록', record.myPieces], ['내가 지운 줄', record.myLines], ['겹쳐서 줄어듦', `${record.merged}번`], ['내 구역 비워짐', `${record.wipes ?? 0}번`]] : [])
       .map(([label, value]) => `<div>${label}<b>${value}</b></div>`).join('');
-    const standings = classStandings(record.variantId, record.grade);
+    if (isBridge) {
+      // 탑마다 따로 (오른 시간), 끝없는 탑은 높이
+      const before = this.trainBefore || { stars: 0, fastest: Infinity, farthest: 0 };
+      const best = $('#result-best');
+      if (trainLevel) {
+        const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+        const faster = record.arrived && record.durationSec < before.fastest;
+        best.classList.toggle('new-best', faster);
+        best.textContent = record.arrived ? (before.fastest === Infinity ? '첫 정복!' : faster ? '가장 빨리 올랐어요!' : `가장 빨리 오름 ${clock(before.fastest)}`)
+          : before.fastest < Infinity ? `가장 빨리 오름 ${clock(before.fastest)}` : '다시 도전해요!';
+      } else {
+        best.classList.toggle('new-best', record.score > before.farthest);
+        best.textContent = record.score > before.farthest && before.farthest > 0 ? '새 최고 기록!' : before.farthest > 0 ? `가장 높이 ${before.farthest} m` : '첫 기록!';
+      }
+    }
+    $('#standings-block').classList.toggle('hidden', isRaid || !!trainLevel);
+    const standings = classStandings(record.variantId, record.grade, isBridge ? (game) => !game.level : undefined);
     $('#standings-title').textContent = `이번 주 ${gradeLabel(record.grade)} 반 순위`;
     const rows = standings.slice(0, 6);
     const myIndex = standings.findIndex((entry) => entry.classNo === record.classNo);

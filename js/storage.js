@@ -91,12 +91,12 @@ export function personalBest(variantId, player) {
 }
 
 // 같은 학년 반끼리 이번 주 순위. 반 점수 = 그 반 학생마다의 이번 주 최고 점수의 평균
-// (많이 한 반이 아니라 잘한 반이 이긴다). 변형마다 따로 센다
-export function classStandings(variantId, grade) {
+// (많이 한 반이 아니라 잘한 반이 이긴다). 변형마다 따로 센다. keep: 더 걸러 낼 판 (예: 마법사의 탑은 끝없는 탑만)
+export function classStandings(variantId, grade, keep = () => true) {
   const since = weekStart();
   const bestByStudent = new Map();
   for (const game of loadGames()) {
-    if (game.variantId !== variantId || game.grade !== grade || game.startedAt < since) continue;
+    if (game.variantId !== variantId || game.grade !== grade || game.startedAt < since || !keep(game)) continue;
     const key = studentKey(game);
     bestByStudent.set(key, Math.max(bestByStudent.get(key) || 0, game.score));
   }

@@ -2,14 +2,14 @@
 // 심판의 한 걸음(op)을 차례대로 적용해 확정 보드를 만든다. 내 블록이 확인되면 예상 칸을 지운다
 // (팀원 블록이 먼저 그 칸에 놓였으면 겹친 칸만 사라진다).
 // 다른 사람의 떨어지는 블록은 초당 10번 오는 위치를 그대로 그린다 (부딪히지 않는다).
-import { BRIDGE, FOG_TOP, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, Pilot } from './rules.js';
+import { BRIDGE, fogTop, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, walkSpeed, ROCK, applyFall, Pilot } from './rules.js';
 
 const PIECE_REPORT_SECONDS = 0.1;
 const SPAWN_DELAY = 0.15;
 
 export class BridgeClient {
   // send(to, message): to = 'ref' (심판) 또는 '*' (나를 뺀 팀원)
-  constructor({ id, index, players, width, seed, send }) {
+  constructor({ id, index, players, width, seed, send, startPlanks = BRIDGE.START_PLANKS }) {
     this.id = id;
     this.index = index;
     this.width = width;
@@ -26,13 +26,14 @@ export class BridgeClient {
     this.remote = {};           // 다른 사람의 떨어지는 블록 { [id]: { piece, n } }
     this.reportTimer = 0;
     this.reportN = 0;
-    this.bridge = { walked: 0, planks: BRIDGE.START_PLANKS, speed: BRIDGE.WALK_START, edge: 0, status: 'running', since: 0 };
+    // 탑: planks = 쌓은 계단 (= 팀이 선 높이), water = 물 높이 (처음엔 startPlanks 칸 아래)
+    this.bridge = { water: -startPlanks, planks: 0, speed: walkSpeed(players), edge: 0, status: 'running', since: 0 };
     this.ended = null;
     this.events = [];           // 화면 효과 (bridge-game 이 비운다)
     this.gear = null;           // 최근 페달 (목표 대비, 천천히 따라간다). 첫 프레임의 페달에서 시작
     this.toppedOut = false;     // 내 구역을 비워 달라고 보냈고 아직 비워지지 않았다
     this.stats = { pieces: 0, merged: 0, wipes: 0 }; // merged = 팀원 블록과 겹쳐 칸 일부를 버린 내 블록
-    this.hazards = [];          // 알림 받은 위험 { n, kind, target, warn (시작까지 초), left (남은 초), shape }
+    this.hazards = [];          // 알림 받은 위험 { n, wave, kind, target, warn (시작까지 초), left (남은 초), rows (안개), shape, rocks·falling (바위: 보드 전체, target 없음) }
   }
 
   // ---------- 위험 요소 ----------
@@ -40,13 +41,18 @@ export class BridgeClient {
   activeHazards() { return this.hazards.filter((hazard) => hazard.warn <= 0); }
   fogOn(id) { return this.activeHazards().some((hazard) => hazard.kind === 'fog' && hazard.target === id); }
   get fogged() { return this.fogOn(this.id); }
+  // 내 안개가 덮는 맨 윗줄 (안개가 겹치면 가장 높은 것)
+  myFogTop() {
+    const rows = this.activeHazards().filter((hazard) => hazard.kind === 'fog' && hazard.target === this.id).map((hazard) => hazard.rows);
+    return fogTop(Math.max(...rows));
+  }
 
   // 안개 낀 사람이 보는 보드: 내 구역 아래쪽 칸이 보이지 않는다 (비어 있는 줄 안다). 봇이 이것으로 자리를 고른다
   visibleGrid() {
     const grid = this.collisionGrid();
     if (!this.fogged) return grid;
     const seen = grid.map((row) => [...row]);
-    for (let y = FOG_TOP; y < seen.length; y++) seen[y].fill(null, this.zone.start, this.zone.end);
+    for (let y = this.myFogTop(); y < seen.length; y++) seen[y].fill(null, this.zone.start, this.zone.end);
     return seen;
   }
 
@@ -60,6 +66,7 @@ export class BridgeClient {
         this.events.push({ type: 'hazard', phase: 'start', hazard: { ...hazard }, mine: hazard.target === this.id });
       } else {
         hazard.left -= deltaSeconds;
+        if (hazard.kind === 'rock') hazard.falling += deltaSeconds; // 떨어지는 중 (바위마다 delay 뒤부터. 심판이 박았다고 알려 오면 그 바위를 지운다)
       }
     }
     this.hazards = this.hazards.filter((hazard) => hazard.warn > 0 || hazard.left > 0);
@@ -77,7 +84,9 @@ export class BridgeClient {
   update(deltaSeconds, actions, ratio) {
     this.bridge.since += deltaSeconds;
     // 기어: 페달은 관성이 있어 짧게 멈췄다 밟기가 어렵다. 그래서 낙하 빠르기는 지금 페달이 아니라 최근 몇 초의 페달을 따른다
-    this.gear = this.gear === null ? ratio : this.gear + (ratio - this.gear) * (1 - Math.exp(-deltaSeconds / BRIDGE.GEAR_SECONDS));
+    // 낙하가 MAX_RATIO 에서 멈추니 기어도 그 위로는 따라가지 않는다 (아무리 빨리 밟아도 멈추면 같은 빠르기로 내려간다)
+    const pedal = Math.max(0, Math.min(BRIDGE.MAX_RATIO, ratio));
+    this.gear = this.gear === null ? pedal : this.gear + (pedal - this.gear) * (1 - Math.exp(-deltaSeconds / BRIDGE.GEAR_SECONDS));
     if (this.ended) return;
     this.tickHazards(deltaSeconds);
     const pilot = this.pilot;
@@ -139,7 +148,7 @@ export class BridgeClient {
     } else if (message.t === 'end') {
       this.ended = message;
     } else if (message.t === 'hazard') {
-      const hazard = { n: message.n, kind: message.kind, target: message.target, warn: message.warn, left: message.seconds, shape: message.shape };
+      const hazard = { n: message.n, wave: message.wave, rows: message.rows ?? BRIDGE.FOG_ROWS[0], rocks: message.rocks?.map((rock) => ({ ...rock })), falling: 0, kind: message.kind, target: message.target, warn: message.warn, left: message.seconds, shape: message.shape };
       this.hazards.push(hazard);
       this.events.push({ type: 'hazard', phase: 'warn', hazard: { ...hazard }, mine: hazard.target === this.id });
     }
@@ -172,6 +181,21 @@ export class BridgeClient {
         this.stats.wipes++;
       }
       this.events.push({ type: 'wipe', zone: op.zone, start: op.start, end: op.end, cells, mine: op.zone === this.index });
+    } else if (op.kind === 'fall') {
+      // 구역을 비운 뒤 공중에 뜬 덩어리가 떨어졌다 (심판과 같은 차례로 옮긴다)
+      const groups = [];
+      for (const { cells, dy } of op.moves) {
+        applyFall(this.grid, cells, dy);
+        groups.push({ cells: cells.map(([x, y]) => [x, y + dy, this.grid[y + dy][x]]), dy });
+      }
+      this.events.push({ type: 'fall', groups });
+    } else if (op.kind === 'rock') {
+      // 바위가 떨어져 박혔다
+      for (const [x, y] of op.cells) this.grid[y][x] = ROCK;
+      const hazard = this.hazards.find((item) => item.n === op.n);
+      if (hazard?.rocks?.[op.i]) hazard.rocks[op.i].landed = true;
+      if (hazard?.rocks?.every((rock) => rock.landed)) this.hazards = this.hazards.filter((item) => item !== hazard);
+      this.events.push({ type: 'rock', cells: op.cells });
     } else if (op.kind === 'clear') {
       const contents = op.rows.map((row) => [...this.grid[row]]); // 지운 줄의 칸 (판자로 날아가는 그림에 쓴다)
       const keep = this.grid.filter((_, index) => !op.rows.includes(index));
@@ -184,10 +208,10 @@ export class BridgeClient {
     this.pilot.resolve(this.collisionGrid());
   }
 
-  // 화면에 보일 걸은 거리 (마지막 소식 뒤로 앞질러 어림한다)
-  walkedNow() {
+  // 화면에 보일 물 높이 (마지막 소식 뒤로 앞질러 어림한다)
+  waterNow() {
     const bridge = this.bridge;
-    if (bridge.status !== 'running') return bridge.walked;
-    return Math.min(bridge.planks, bridge.walked + bridge.speed * bridge.since);
+    if (bridge.status !== 'running') return bridge.water;
+    return Math.min(bridge.planks, bridge.water + bridge.speed * bridge.since);
   }
 }

@@ -3,6 +3,7 @@
 // 실제 중계를 거칠 때처럼 다른 사람 블록이 늦게 보이고, 가끔 내 블록이 팀원 블록과 겹쳐 그 칸만 사라진다.
 // main 이 쓰는 Game 모양: update, over, frameEvents, engine.end, summary, variant(= 자기 자신), targetRpm, settings
 import { BRIDGE, boardWidth } from './rules.js';
+import { levelById, starsFor } from './levels.js';
 import { BridgeReferee } from './referee.js';
 import { BridgeClient } from './client.js';
 import { BridgeBot } from './bot.js';
@@ -27,16 +28,17 @@ export class BridgeGame {
     let rng = (seed % 2147483646) + 1;
     const random = () => (rng = (rng * 48271) % 2147483647) / 2147483647;
     const team = Math.max(1, Math.min(6, Math.round(this.settings.bridgeTeam || 6)));
+    this.level = levelById(this.settings.bridgeLevel); // 노선 (없으면 끝없이)
     this.width = boardWidth(team);
     this.players = Array.from({ length: team }, (_, index) => ({
       id: index === 0 ? 'me' : `bot${index}`, index, label: index === 0 ? '나' : `${index + 1}`, color: PLAYER_COLORS[index], bot: index > 0,
     }));
     this.link = new FakeLink({ latencyMs: this.settings.bridgeLatencyMs ?? 150, random });
     this.referee = new BridgeReferee({ width: this.width, players: this.players, send: (to, message) => this.link.post('ref', to, message, 1),
-      hazards: this.settings.bridgeHazards ?? true, random });
+      hazards: this.settings.bridgeHazards ?? true, random, level: this.level });
     this.link.attach('ref', (from, message) => this.referee.onMessage(from, message), false);
     this.clients = this.players.map((player) => {
-      const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919,
+      const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919, startPlanks: this.level?.start ?? BRIDGE.START_PLANKS,
         send: (to, message) => this.link.post(player.id, to, message, to === 'ref' ? 1 : 2) });
       this.link.attach(player.id, (from, message) => client.receive(from, message));
       return client;
@@ -64,7 +66,7 @@ export class BridgeGame {
     this.view?.take(this.me.events);
     this.me.events = [];
     for (const bot of this.bots) bot.client.events = [];
-    if (this.me.ended) this.end('fell');
+    if (this.me.ended) this.end(this.me.ended.result === 'arrived' ? 'arrived' : 'fell');
   }
 
   end(reason) {
@@ -85,7 +87,7 @@ export class BridgeGame {
     }
   }
 
-  meters() { return Math.floor(this.me.walkedNow()); }
+  meters() { return this.me.bridge.planks; } // 오른 높이 = 쌓은 계단
   rankValue() { return this.meters(); }
 
   summary() {
@@ -110,18 +112,21 @@ export class BridgeGame {
       merged: this.me.stats.merged,
       wipes: this.me.stats.wipes,
       latencyMs: this.settings.bridgeLatencyMs ?? 150,
+      level: this.level?.id || 0,
+      arrived: this.overReason === 'arrived',
+      stars: this.overReason === 'arrived' ? starsFor(this.level, this.elapsed) : 0,
     };
   }
 
   // ---------- 화면 (js/bridge/bridge-draw.js) ----------
   drawScene(painter, screen, overlay, deltaSeconds) { this.view.draw(painter, screen, overlay, deltaSeconds); }
-  finishSeconds() { return 4; }
+  finishSeconds() { return this.overReason === 'arrived' ? 7.5 : 4; }
   drawFinish(painter, screen, t) { this.view.drawFinish(painter, screen, t); }
 }
 
 BridgeGame.id = 'cb';
 BridgeGame.bridge = true;
-BridgeGame.title = '다리 (협동, 한 보드)';
-BridgeGame.howTo = ['넓은 보드 하나에서 모두 함께 줄을 지워 다리를 놓아요. 친구가 다리 끝에 닿기 전에!', '블록은 페달을 밟는 만큼만 빨리 떨어져요. 내 구역이 꼭대기까지 차면 통째로 비워져요.'];
+BridgeGame.title = '마법사의 탑 (협동, 한 보드)';
+BridgeGame.howTo = ['넓은 보드 하나에서 모두 함께 줄을 지워 마법사의 성으로 오르는 계단을 쌓아요. 물이 차오르기 전에! 마법사의 방해를 이겨 내요.', '블록은 페달을 밟는 만큼만 빨리 떨어져요. 내 구역이 꼭대기까지 차면 통째로 비워져요.'];
 BridgeGame.createGame = (settings, seed) => new BridgeGame(settings, seed);
 BridgeGame.RULES = BRIDGE;
