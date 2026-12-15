@@ -48,7 +48,7 @@
   <!-- 레이드 대기실: 방 만들기 / 방 번호로 들어가기 / 혼자 연습 -->
   <section id="screen-lobby" class="screen hidden">
     <div class="card lobby-card">
-      <span class="eyebrow">보스 레이드 · 협동</span>
+      <span id="lobby-eyebrow" class="eyebrow">보스 레이드 · 협동</span>
       <h2>같이 탈 친구를 모아요</h2>
       <p id="lobby-player" class="quiet"></p>
       <div id="lobby-choose">
@@ -73,7 +73,7 @@
         </div>
         <ul id="room-members" class="room-members"></ul>
         <div class="room-difficulty">
-          <span class="step-label">난이도</span>
+          <span id="room-option-label" class="step-label">난이도</span>
           <button id="btn-diff-down" class="small">−</button>
           <span id="room-difficulty" class="difficulty-value"></span>
           <button id="btn-diff-up" class="small">+</button>

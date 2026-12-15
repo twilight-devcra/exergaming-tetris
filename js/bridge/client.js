@@ -33,6 +33,8 @@ export class BridgeClient {
     this.gear = null;           // 최근 페달 (목표 대비, 천천히 따라간다). 첫 프레임의 페달에서 시작
     this.toppedOut = false;     // 내 구역을 비워 달라고 보냈고 아직 비워지지 않았다
     this.stats = { pieces: 0, merged: 0, wipes: 0 }; // merged = 팀원 블록과 겹쳐 칸 일부를 버린 내 블록
+    this.clock = 0;             // 이 판에서 흐른 초 (다시 맞추기를 언제 부탁할지)
+    this.gapSince = null;       // 앞 걸음이 빠진 채 기다리기 시작한 시각
     this.hazards = [];          // 알림 받은 위험 { n, wave, kind, target, warn (시작까지 초), left (남은 초), rows (안개), shape, rocks·falling (바위: 보드 전체, target 없음) }
   }
 
@@ -82,6 +84,7 @@ export class BridgeClient {
 
   // ratio = 페달 (목표 대비). actions = { moveSteps, rotateCW, rotateCCW, hold } (아래 키·세게 떨어뜨리기는 이 모드에 없다)
   update(deltaSeconds, actions, ratio) {
+    this.clock += deltaSeconds;
     this.bridge.since += deltaSeconds;
     // 기어: 페달은 관성이 있어 짧게 멈췄다 밟기가 어렵다. 그래서 낙하 빠르기는 지금 페달이 아니라 최근 몇 초의 페달을 따른다
     // 낙하가 MAX_RATIO 에서 멈추니 기어도 그 위로는 따라가지 않는다 (아무리 빨리 밟아도 멈추면 같은 빠르기로 내려간다)
@@ -122,22 +125,20 @@ export class BridgeClient {
 
   place({ type, cells }) {
     const seq = ++this.seq;
-    this.pending.push({ seq, type, cells });
+    const lock = { t: 'lock', seq, type, cells, base: this.version };
+    this.pending.push({ seq, type, cells, at: this.clock, sent: lock });
     this.stats.pieces++;
     this.spawnWait = SPAWN_DELAY;
-    this.send('ref', { t: 'lock', seq, type, cells, base: this.version });
+    this.send('ref', lock);
     this.events.push({ type: 'place', cells, pieceType: type });
   }
 
   receive(from, message) {
     if (message.t === 'op') {
-      this.buffered.set(message.op.v, message.op);
-      while (this.buffered.has(this.version + 1)) {
-        const op = this.buffered.get(this.version + 1);
-        this.buffered.delete(op.v);
-        this.apply(op);
-        this.version = op.v;
-      }
+      if (message.op.v > this.version) this.buffered.set(message.op.v, message.op);
+      this.drain();
+    } else if (message.t === 'state') {
+      this.adopt(message);
     } else if (message.t === 'piece') {
       const known = this.remote[from];
       if (!known || message.n > known.n) this.remote[from] = { piece: message.piece, n: message.n };
@@ -152,6 +153,42 @@ export class BridgeClient {
       this.hazards.push(hazard);
       this.events.push({ type: 'hazard', phase: 'warn', hazard: { ...hazard }, mine: hazard.target === this.id });
     }
+  }
+
+  drain() {
+    while (this.buffered.has(this.version + 1)) {
+      const op = this.buffered.get(this.version + 1);
+      this.buffered.delete(op.v);
+      this.apply(op);
+      this.version = op.v;
+    }
+    this.gapSince = this.buffered.size ? (this.gapSince ?? this.clock) : null;
+  }
+
+  // ---------- 연결이 끊겼을 때 다시 맞추기 (중계를 거칠 때만 생긴다) ----------
+  // 다시 맞춰야 하나: 빠진 걸음을 1초 넘게 기다리거나, 놓은 블록이 3초 넘게 확인되지 않거나, 판이 끝났는데 끝 소식이 없다
+  needsSync() {
+    if (this.gapSince !== null && this.clock - this.gapSince > 1) return true;
+    if (this.pending.some((lock) => this.clock - lock.at > 3)) return true;
+    return this.bridge.status !== 'running' && !this.ended && this.bridge.since > 2;
+  }
+
+  // 심판이 보낸 지금 보드: 그대로 받는다. 심판이 아직 못 받은 내 블록은 처음 보낸 그대로 다시 보낸다 (심판이 그 뒤 지운 줄만큼 내려 놓는다)
+  adopt({ v, grid, seen }) {
+    if (v < this.version) return;
+    this.grid = grid.map((row) => [...row]);
+    this.version = v;
+    for (const key of [...this.buffered.keys()]) if (key <= v) this.buffered.delete(key);
+    const placed = new Set(seen || []);
+    this.pending = this.pending.filter((lock) => !placed.has(lock.seq));
+    for (const lock of this.pending) {
+      lock.at = this.clock;
+      this.send('ref', lock.sent);
+    }
+    // 다시 보낸 블록은 심판이 옮겨 놓을 수 있어 예상 칸을 비운다 (확인되면 다시 보인다)
+    for (const lock of this.pending) lock.cells = [];
+    this.drain();
+    this.pilot.resolve(this.collisionGrid());
   }
 
   apply(op) {

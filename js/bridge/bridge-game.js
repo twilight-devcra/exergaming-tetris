@@ -8,13 +8,17 @@ import { BridgeReferee } from './referee.js';
 import { BridgeClient } from './client.js';
 import { BridgeBot } from './bot.js';
 import { FakeLink } from './link.js';
+import { NetLink } from './net.js';
+import { zoneOf } from './rules.js';
 import { BridgeView } from './bridge-draw.js';
 
 export const PLAYER_COLORS = ['#22e5ff', '#ff5cd6', '#ffb020', '#b8ff3d', '#a66bff', '#ff8a3d'];
 
 export class BridgeGame {
   // settings: { targetRpm, bridgeTeam (나 포함 인원), bridgeLatencyMs }
-  constructor(settings, seed = Date.now(), { headless = false } = {}) {
+  // settings.net = { session, start }: 중계로 여러 태블릿이 함께 (js/bridge/net.js). start = 방장이 정한 자리, 탑, 씨앗
+  constructor(settings, seed = Date.now(), { headless = false, clock = () => performance.now() } = {}) {
+    if (settings.net) return this.setupNet(settings, { headless, clock });
     this.settings = { maxSeconds: Infinity, raid: null, ...settings };
     this.seed = seed;
     this.elapsed = 0;
@@ -43,11 +47,102 @@ export class BridgeGame {
       this.link.attach(player.id, (from, message) => client.receive(from, message));
       return client;
     });
+    this.meIndex = 0;
     this.me = this.clients[0];
     this.bots = this.clients.slice(1).map((client, index) => new BridgeBot(client, { skill: 0.85 + ((index * 0.37) % 0.3), random }));
     this.engine = { end: (reason) => this.end(reason), score: 0, lines: 0 };
     this.view = headless ? null : new BridgeView(this);
   }
+
+  // ---------- 여러 태블릿 ----------
+  // 자리 순서 = 구역 순서 = 색. 방장 태블릿: 심판 + 내 자리 + 봇 자리. 다른 태블릿: 내 자리만 (다른 자리는 구역만 안다)
+  setupNet(settings, { headless, clock }) {
+    const { session, start } = settings.net;
+    this.settings = { maxSeconds: Infinity, raid: null, ...settings, bridgeLevel: start.level, bridgeHazards: start.hazards };
+    this.seed = start.seed;
+    this.networked = true;
+    this.session = session;
+    this.hostId = start.host;
+    this.isHost = start.host === session.me;
+    this.clock = clock;
+    this.elapsed = 0;
+    this.rpm = 0;
+    this.frameEvents = [];
+    this.over = false;
+    this.overReason = '';
+    this.stats = { rpmTimeSum: 0, secondsAtTarget: 0, pedalSeconds: 0, rpmTrace: [], traceTimer: 0 };
+    this.variant = this;
+    let rng = (start.seed % 2147483646) + 1;
+    const random = () => (rng = (rng * 48271) % 2147483647) / 2147483647;
+    const team = start.seats.length;
+    this.level = levelById(start.level);
+    this.width = boardWidth(team);
+    this.meIndex = start.seats.findIndex((seat) => seat.id === session.me);
+    this.players = start.seats.map((seat, index) => ({
+      id: seat.id, index, name: seat.name, label: index === this.meIndex ? '나' : `${index + 1}`, color: PLAYER_COLORS[index], bot: !!seat.bot,
+    }));
+    this.link = new NetLink(session, start.round, start.host);
+    if (this.isHost) {
+      this.referee = new BridgeReferee({ width: this.width, players: this.players, send: (to, message) => this.link.post('ref', to, message),
+        hazards: start.hazards, random, level: this.level });
+      this.link.attach('ref', (from, message) => this.referee.onMessage(from, message), false);
+    } else {
+      // 팀 줄 수는 심판 대신 지운 줄 소식으로 센다
+      this.referee = { stats: { lines: 0, lineClears: {} } };
+    }
+    this.clients = this.players.map((player) => {
+      const local = player.index === this.meIndex || (this.isHost && player.bot);
+      if (!local) return { id: player.id, zone: zoneOf(player.index, team, this.width), shadow: true };
+      const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: start.seed + player.index * 7919,
+        startPlanks: this.level?.start ?? BRIDGE.START_PLANKS, send: (to, message) => this.link.post(player.id, to, message) });
+      this.link.attach(player.id, (from, message) => client.receive(from, message));
+      return client;
+    });
+    this.me = this.clients[this.meIndex];
+    this.bots = this.isHost ? this.clients.filter((client, index) => !client.shadow && index !== this.meIndex)
+      .map((client, index) => new BridgeBot(client, { skill: 0.85 + ((index * 0.37) % 0.3), random })) : [];
+    this.engine = { end: (reason) => this.end(reason), score: 0, lines: 0 };
+    this.view = headless ? null : new BridgeView(this);
+    this.pumpAt = null;
+    this.syncAt = -Infinity;
+    this.reconnects = session.reconnects;
+    this.hostLostFor = 0;
+    return this;
+  }
+
+  // 심판·봇·연결은 그림과 상관없이 벽시계로 돈다: 매 프레임, 쉬는 중(idle), 화면이 가려졌을 때(main 의 타이머) 모두 부른다
+  pump() {
+    const time = this.clock();
+    const deltaSeconds = this.pumpAt === null ? 0 : Math.min(1.5, (time - this.pumpAt) / 1000);
+    this.pumpAt = time;
+    if (this.over || deltaSeconds <= 0) return deltaSeconds;
+    this.link.advance();
+    if (this.isHost) {
+      this.referee.tick(deltaSeconds);
+      for (const bot of this.bots) bot.client.update(deltaSeconds, bot.actions(deltaSeconds), bot.ratio());
+      for (const bot of this.bots) bot.client.events = [];
+    } else {
+      this.watchHost(deltaSeconds);
+      // 연결이 끊겼다 이어졌거나 소식이 빠졌다: 지금 보드를 다시 받는다 (2초에 한 번까지)
+      const reconnected = this.session.reconnects !== this.reconnects;
+      if ((reconnected || this.me.needsSync()) && this.me.clock - this.syncAt > 2) {
+        this.reconnects = this.session.reconnects;
+        this.syncAt = this.me.clock;
+        this.link.post(this.me.id, 'ref', { t: 'sync' });
+      }
+    }
+    return deltaSeconds;
+  }
+
+  // 방장이 4초 넘게 끊기면 중계가 다른 사람을 방장으로 정한다: 심판이 없어졌으니 판을 끝낸다
+  watchHost(deltaSeconds) {
+    const host = this.session.relayMembers.find((member) => member.id === this.hostId);
+    const gone = this.session.hostId !== this.hostId || !host?.connected;
+    this.hostLostFor = gone ? this.hostLostFor + deltaSeconds : 0;
+    if (this.hostLostFor > 6 || (this.session.hostId && this.session.hostId !== this.hostId)) this.end('host-lost');
+  }
+
+  idle() { if (this.networked) this.pump(); }
 
   get targetRpm() { return this.settings.targetRpm; }
   get bridge() { return this.me.bridge; }
@@ -58,10 +153,16 @@ export class BridgeGame {
     this.rpm = rpm;
     this.elapsed += deltaSeconds;
     this.recordStats(deltaSeconds);
-    this.link.advance(deltaSeconds);
-    this.referee.tick(deltaSeconds);
-    this.me.update(deltaSeconds, actions, rpm / this.targetRpm);
-    for (const bot of this.bots) bot.client.update(deltaSeconds, bot.actions(deltaSeconds), bot.ratio());
+    if (this.networked) {
+      this.pump();
+      this.me.update(deltaSeconds, actions, rpm / this.targetRpm);
+      if (!this.isHost) this.countLines(this.me.events);
+    } else {
+      this.link.advance(deltaSeconds);
+      this.referee.tick(deltaSeconds);
+      this.me.update(deltaSeconds, actions, rpm / this.targetRpm);
+      for (const bot of this.bots) bot.client.update(deltaSeconds, bot.actions(deltaSeconds), bot.ratio());
+    }
     this.frameEvents = [];
     this.view?.take(this.me.events);
     this.me.events = [];
@@ -73,6 +174,18 @@ export class BridgeGame {
     if (this.over) return;
     this.over = true;
     this.overReason = reason;
+    this.link.close?.();
+  }
+
+  // 방장이 아닌 태블릿: 팀 줄 수를 지운 줄 소식으로 센다 (끝 소식이 오면 심판의 기록으로 바꾼다)
+  countLines(events) {
+    const stats = this.referee.stats;
+    for (const event of events) {
+      if (event.type !== 'clear') continue;
+      stats.lines += event.rows.length;
+      if (event.by) stats.lineClears[event.by] = (stats.lineClears[event.by] || 0) + event.rows.length;
+    }
+    if (this.me.ended?.stats) this.referee.stats = this.me.ended.stats;
   }
 
   recordStats(deltaSeconds) {
@@ -108,10 +221,11 @@ export class BridgeGame {
       boardWidth: this.width,
       bridgeMeters: this.meters(),
       myPieces: this.me.stats.pieces,
-      myLines: refStats.lineClears.me || 0,
+      myLines: refStats.lineClears[this.me.id] || 0,
       merged: this.me.stats.merged,
       wipes: this.me.stats.wipes,
-      latencyMs: this.settings.bridgeLatencyMs ?? 150,
+      latencyMs: this.networked ? (this.session.rtt ?? 0) : this.settings.bridgeLatencyMs ?? 150,
+      networked: !!this.networked,
       level: this.level?.id || 0,
       arrived: this.overReason === 'arrived',
       stars: this.overReason === 'arrived' ? starsFor(this.level, this.elapsed) : 0,

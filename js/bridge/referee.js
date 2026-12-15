@@ -36,6 +36,8 @@ export class BridgeReferee {
     this.stats = { lines: 0, clears: 0, merged: 0, wipes: 0, pieces: Object.fromEntries(this.players.map((id) => [id, 0])),
       lineClears: Object.fromEntries(this.players.map((id) => [id, 0])) };
     this.bridgeTimer = 0;
+    this.seen = {};         // 사람마다 최근에 놓은 블록 번호들 (다시 보낸 블록을 두 번 놓지 않는다)
+    this.endMessage = null; // 판이 끝났으면 그 소식 (다시 맞추기를 부탁한 사람에게 다시 보낸다)
   }
 
   // 탑의 계단을 꼭대기까지 다 쌓았다
@@ -44,6 +46,7 @@ export class BridgeReferee {
   get speed() { return trainSpeed(this.players.length, this.planks - this.water); }
 
   onMessage(from, message) {
+    if (message.t === 'sync') return this.sync(from);
     if (this.status !== 'running') return;
     if (message.t === 'lock') this.lock(from, message);
     else if (message.t === 'topout') this.topout(from, message);
@@ -54,7 +57,24 @@ export class BridgeReferee {
     this.send('*', { t: 'op', op });
   }
 
+  // 연결이 끊겼다 이어진 사람: 지금 보드 전체와 그 사람의 마지막 블록 번호를 보낸다 (그 뒤 걸음은 차례대로 다시 온다)
+  sync(from) {
+    this.send(from, { t: 'state', v: this.version, grid: this.grid, seen: [...(this.seen[from] || [])] });
+    this.sendBridge();
+    if (this.endMessage) this.send(from, this.endMessage);
+  }
+
+  finish(result) {
+    this.sendBridge();
+    this.endMessage = { t: 'end', result, height: this.planks, time: this.t, stats: this.stats };
+    this.send('*', this.endMessage);
+  }
+
   lock(from, { seq, type, cells, base }) {
+    const seen = (this.seen[from] ||= new Set());
+    if (seen.has(seq)) return; // 이미 놓은 블록 (다시 맞추며 또 왔다)
+    seen.add(seq);
+    if (seen.size > 64) seen.delete(seen.values().next().value);
     // 1) 보낸 사람이 아직 못 본 줄 지우기만큼 내린다
     let placed = cells.map(([x, y]) => [x, y]);
     for (const clear of this.clears) {
@@ -126,8 +146,7 @@ export class BridgeReferee {
     if (this.done && this.status === 'running') {
       // 꼭대기까지 쌓았다: 이겼다
       this.status = 'won';
-      this.sendBridge();
-      this.send('*', { t: 'end', result: 'arrived', height: this.planks, time: this.t, stats: this.stats });
+      this.finish('arrived');
       return;
     }
     this.sendBridge();
@@ -141,8 +160,7 @@ export class BridgeReferee {
       this.edge += deltaSeconds;
       if (this.edge >= BRIDGE.EDGE_GRACE) {
         this.status = 'lost';
-        this.sendBridge();
-        this.send('*', { t: 'end', result: 'fell', height: this.planks, time: this.t, stats: this.stats });
+        this.finish('fell');
         return;
       }
     } else {

@@ -151,6 +151,12 @@ export class BridgeView {
   }
 
   // 보드 칸 값(놓은 사람 번호) → 그 사람 색. 다리 모드에서는 블록 종류와 상관없이 사람마다 한 색
+  // 그리는 차례 → 자리 번호: 나를 맨 앞(0)에, 나머지는 자리 차례대로
+  seatAt(slot) {
+    const me = this.game.meIndex;
+    return slot === 0 ? me : slot <= me ? slot - 1 : slot;
+  }
+
   colorOf(owner) { return owner === ROCK ? ROCK_COLOR : this.game.players[Number(owner)]?.color || THEME.quiet; }
 
   // 화면: 위 = 얇은 글 줄 (간 거리, 남은 계단), 가운데 = 보드와 양옆 칸, 오른쪽 끝 = 탑 (화면 높이 전체)
@@ -351,11 +357,12 @@ export class BridgeView {
     const players = this.game.players;
     const [footX, footY] = footAt(height);
     const facing = g.direction(Math.max(0, Math.ceil(height) - 1));
-    for (let index = players.length - 1; index >= 0; index--) {
-      const spread = (index - (players.length - 1) / 2) * stepWidth * 0.12;
-      const x = footX - facing * index * stepWidth * 0.1 + spread * 0.3;
+    for (let slot = players.length - 1; slot >= 0; slot--) {
+      const index = this.seatAt(slot);
+      const spread = (slot - (players.length - 1) / 2) * stepWidth * 0.12;
+      const x = footX - facing * slot * stepWidth * 0.1 + spread * 0.3;
       const sink = fall > 0 ? Math.min(1, fall) * cell * 0.5 : 0;
-      drawClimber(context, { x, y: footY + sink - (index % 2) * cell * 0.04, u: cell * 0.8, color: players[index].color, time: this.time, mood, me: index === 0, phase: index * 1.7 });
+      drawClimber(context, { x, y: footY + sink - (slot % 2) * cell * 0.04, u: cell * 0.8, color: players[index].color, time: this.time, mood, me: slot === 0, phase: slot * 1.7 });
     }
     // 물: 쉬지 않고 차오른다. 팀의 계단에 닿으면 버티는 동안 발목까지 오르고, 끝나면 팀원까지 잠근다
     const floodHeight = water + 0.7 * clamp(edgeTime / BRIDGE.EDGE_GRACE, 0, 1) + 1.2 * Math.min(1, fall);
@@ -490,7 +497,7 @@ export class BridgeView {
     const context = painter.context;
     const game = this.game;
     const client = game.me;
-    const mine = game.players[0].color;
+    const mine = game.players[game.meIndex].color;
     const hidden = BRIDGE.HIDDEN_ROWS;
     const cellX = (x) => board.x + x * cell;
     const cellY = (y) => board.y + y * cell;
@@ -503,7 +510,7 @@ export class BridgeView {
     context.fillRect(board.x, board.y, board.width, board.height);
     // 내 구역
     const zone = client.zone;
-    context.fillStyle = withAlpha(game.players[0].color, 0.05);
+    context.fillStyle = withAlpha(game.players[game.meIndex].color, 0.05);
     context.fillRect(cellX(zone.start), board.y, (zone.end - zone.start) * cell, board.height);
     // 격자
     context.strokeStyle = THEME.grid;
@@ -538,7 +545,7 @@ export class BridgeView {
     context.setLineDash([]);
     for (const [index, other] of game.clients.entries()) {
       const color = game.players[index].color;
-      context.fillStyle = withAlpha(color, index === 0 ? 0.9 : 0.45);
+      context.fillStyle = withAlpha(color, index === game.meIndex ? 0.9 : 0.45);
       context.fillRect(cellX(other.zone.start) + 2, board.y + board.height + cell * 0.12, (other.zone.end - other.zone.start) * cell - 4, cell * 0.12);
     }
     // 확정 칸 + 내 예상 칸. 떨어지는 중인 덩어리(settle)는 도착 칸 대신 떨어지는 자리에 그린다
@@ -616,7 +623,7 @@ export class BridgeView {
     }
     // 팀원의 떨어지는 블록
     for (const [index, other] of game.clients.entries()) {
-      if (index === 0) continue;
+      if (index === game.meIndex) continue;
       const known = client.remote[other.id];
       if (!known?.piece) continue;
       const color = game.players[index].color;
@@ -639,7 +646,7 @@ export class BridgeView {
       for (const [x, y] of cellsOf(ghost)) context.strokeRect(cellX(x) + 2.5, cellY(y) + 2.5, cell - 5, cell - 5);
       const cells = cellsOf(piece);
       for (const [x, y] of cells) painter.block(cellX(x), cellY(y), cell, mine);
-      this.drawTag(painter, cells, cellX, cellY, cell, '나', game.players[0].color);
+      this.drawTag(painter, cells, cellX, cellY, cell, '나', game.players[game.meIndex].color);
     }
     // 줄 지울 때 튀는 조각
     if (this.pendingBurst) {
@@ -683,7 +690,7 @@ export class BridgeView {
       const x = cellX(zone.start);
       const width = (zone.end - zone.start) * cell;
       const color = game.players[index].color;
-      const mine = index === 0;
+      const mine = index === game.meIndex;
       if (hazard.warn > 0) {
         const blink = 0.5 + 0.5 * Math.sin(this.time * 12);
         context.strokeStyle = withAlpha(color, 0.4 + 0.6 * blink);
@@ -861,7 +868,7 @@ export class BridgeView {
     const pilot = game.me.pilot;
     // 왼쪽: 홀드, 페달
     let y = painter.panel({ x: left, y: board.y, width: sideWidth, height: cell * 3.6 }, '홀드');
-    if (pilot.holdType) painter.piece(pilot.holdType, left + sideWidth / 2, y + cell * 1.1, cell * 0.7, pilot.holdUsed ? 0.35 : 1, game.players[0].color);
+    if (pilot.holdType) painter.piece(pilot.holdType, left + sideWidth / 2, y + cell * 1.1, cell * 0.7, pilot.holdUsed ? 0.35 : 1, game.players[game.meIndex].color);
     const gear = game.me.gear;
     const gaugeTop = board.y + cell * 4;
     const gaugeHeight = board.height - cell * 4;
@@ -891,7 +898,7 @@ export class BridgeView {
     });
     // 오른쪽: 다음 블록
     y = painter.panel({ x: right, y: board.y, width: sideWidth, height: cell * 8.6 }, '다음');
-    pilot.queue.slice(0, 3).forEach((type, index) => painter.piece(type, right + sideWidth / 2, y + cell * (1.1 + index * 2.3), cell * (index ? 0.55 : 0.75), index ? 0.7 : 1, game.players[0].color));
+    pilot.queue.slice(0, 3).forEach((type, index) => painter.piece(type, right + sideWidth / 2, y + cell * (1.1 + index * 2.3), cell * (index ? 0.55 : 0.75), index ? 0.7 : 1, game.players[game.meIndex].color));
     // 오른쪽 아래: 팀 줄
     const statsY = board.y + cell * 9;
     painter.panel({ x: right, y: statsY, width: sideWidth, height: cell * 3 }, '팀 줄');
@@ -1081,7 +1088,9 @@ export class BridgeView {
     const players = game.players;
     const hatLanded = t > 4.1;
     const meSpot = [balconyLeft + u * 0.6, balconyY];
-    players.forEach((player, index) => {
+    players.forEach((_, slot) => {
+      const player = players[this.seatAt(slot)];
+      const index = slot; // 자리 차례 (0 = 나, 맨 앞)
       const goal = [balconyLeft + u * (0.6 + index * 0.58), balconyY];
       const startStep = Math.max(0, 2 - index * 0.4);
       const along = clamp(climb * (1 + index * 0.25) - index * 0.25, 0, 1);

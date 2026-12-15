@@ -7,6 +7,7 @@ import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
 import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
+import { TowerSession } from './bridge/net.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
   GRADE_BANDS, bandOf, gradeLabel, loadSettings, saveSettings, saveGame, updateGame, loadGames, clearGames,
@@ -173,7 +174,8 @@ const App = {
       this.leaveRaid(); // 다른 학생이 타면 새로 방을 고른다
       this.openLobby();
     } else if (this.isTrainMode()) {
-      this.openLevels();
+      this.leaveRaid();
+      this.openLobby(); // 마법사의 탑: 방을 만들거나 들어가거나, 혼자 연습 (탑 고르기)
     } else {
       this.startCountdown();
     }
@@ -183,7 +185,7 @@ const App = {
   isTrainMode() { return !!variantById(this.settings.variantId).bridge; },
 
   bindLevels() {
-    $('#btn-levels-back').onclick = () => this.show('title');
+    $('#btn-levels-back').onclick = () => this.openLobby();
   },
 
   // 노선마다 이 학생의 기록: 별 (가장 많이), 가장 빠른 도착. 끝없이는 가장 먼 거리
@@ -217,6 +219,7 @@ const App = {
           + `<span class="level-best" style="margin-top:auto">${record.farthest ? `가장 높이 ${record.farthest} m` : '첫 도전!'}</span>`;
       button.onclick = () => {
         this.trainLevel = level ? level.id : 0;
+        this.towerStart = null; // 혼자 연습 (이 태블릿에서 봇과)
         this.startCountdown();
       };
       options.append(button);
@@ -247,7 +250,15 @@ const App = {
     };
     pad.append(erase);
     $('#btn-raid-create').onclick = () => { this.newRaid().createRoom(); this.renderLobby(); };
-    $('#btn-raid-offline').onclick = () => { this.newRaid().startOffline(); this.renderLobby(); };
+    $('#btn-raid-offline').onclick = () => {
+      if (this.isTrainMode()) {
+        this.leaveRaid();
+        this.openLevels(); // 마법사의 탑 혼자 연습: 지금까지처럼 탑을 고르고 봇 팀원과
+        return;
+      }
+      this.newRaid().startOffline();
+      this.renderLobby();
+    };
     $('#btn-raid-join').onclick = () => { this.newRaid().joinRoom(this.raidCode); this.renderLobby(); };
     $('#btn-bot-add').onclick = () => { this.raid?.addBot(); this.renderLobby(); };
     $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
@@ -265,6 +276,10 @@ const App = {
 
   newRaid() {
     this.leaveRaid();
+    if (this.isTrainMode()) {
+      this.raid = new TowerSession({ url: relayUrlFor(this.settings.raidRelay), member: { label: this.playerText() }, level: this.trainLevel ?? 1, hazards: this.settings.bridgeHazards ?? true });
+      return this.raid;
+    }
     this.raid = new RaidSession({ url: relayUrlFor(this.settings.raidRelay), member: { label: this.playerText(), grade: this.player.grade }, tuning: this.settings.raidTuning, difficulty: this.settings.raidDifficulty });
     this.raidRound = null;
     return this.raid;
@@ -274,6 +289,7 @@ const App = {
     this.raid?.leave();
     this.raid = null;
     this.raidRound = null;
+    this.towerStart = null;
   },
 
   // 대기실로 (결과 뒤 '다시 하기'면 같은 방, 방장은 팀을 대기실로 돌린다)
@@ -287,6 +303,9 @@ const App = {
   renderLobby() {
     const raid = this.raid;
     const inRoom = raid?.status === 'in-room';
+    const tower = this.isTrainMode();
+    $('#lobby-eyebrow').textContent = tower ? '마법사의 탑 · 협동' : '보스 레이드 · 협동';
+    $('#btn-raid-offline').textContent = tower ? '혼자 연습 (봇 팀원과, 연결 없이)' : '혼자 연습 (연결 없이)';
     $('#lobby-player').textContent = this.player ? this.playerText() : '';
     $('#lobby-choose').classList.toggle('hidden', inRoom || raid?.status === 'connecting');
     $('#lobby-room').classList.toggle('hidden', !inRoom);
@@ -313,14 +332,26 @@ const App = {
     $('#host-controls').classList.toggle('hidden', !raid.isHost);
     $('#room-wait').classList.toggle('hidden', raid.isHost);
     $('#btn-raid-start').disabled = running;
-    const level = raid.view?.difficulty ?? 3;
-    $('#room-difficulty').textContent = `${level} · ${difficultyName(level)}`;
     $('#btn-diff-down').classList.toggle('hidden', !raid.isHost);
     $('#btn-diff-up').classList.toggle('hidden', !raid.isHost);
-    $('#btn-diff-down').disabled = running || level <= DIFFICULTY_MIN;
-    $('#btn-diff-up').disabled = running || level >= DIFFICULTY_MAX;
     $('#btn-bot-add').disabled = running;
     $('#btn-bot-remove').disabled = running || !members.some((member) => member.bot);
+    if (tower) {
+      // 마법사의 탑: 난이도 자리에 탑을 고른다. 시뮬레이션 팀원은 남은 자리 (모두 6명까지)
+      $('#room-option-label').textContent = '탑';
+      $('#room-difficulty').textContent = raid.levelName();
+      $('#btn-diff-down').disabled = running;
+      $('#btn-diff-up').disabled = running;
+      $('#btn-bot-add').disabled = running || members.filter((member) => !member.label.endsWith('(자리 없음)')).length >= 6;
+      const seated = raid.pendingStart();
+      $('#room-wait').textContent = running ? (seated ? '곧 시작해요!' : '지금 오르는 중이에요. 다음 판에 같이 해요!') : '방장이 출발하면 다 같이 시작해요.';
+      return;
+    }
+    $('#room-option-label').textContent = '난이도';
+    const level = raid.view?.difficulty ?? 3;
+    $('#room-difficulty').textContent = `${level} · ${difficultyName(level)}`;
+    $('#btn-diff-down').disabled = running || level <= DIFFICULTY_MIN;
+    $('#btn-diff-up').disabled = running || level >= DIFFICULTY_MAX;
     $('#room-wait').textContent = running ? '레이드가 진행 중이에요. 곧 합류해요!' : '방장이 출발하면 다 같이 시작해요.';
   },
 
@@ -331,6 +362,22 @@ const App = {
     this.raidTickAt = time;
     if (!this.raid) return;
     this.raid.update(deltaSeconds);
+    if (this.raid.tower) {
+      // 마법사의 탑: 방장이 출발하면 (대기실이나 결과 화면에 있던) 자리가 있는 사람 모두 시작
+      const start = this.raid.pendingStart();
+      if (['lobby', 'result'].includes(this.state) && start && start.round !== this.raidRound) {
+        this.raidRound = start.round;
+        this.towerStart = start;
+        this.trainLevel = start.level;
+        this.startCountdown();
+      }
+      // 판 중이면 심판·봇·연결을 돌린다 (화면이 가려져 그림이 멈춰도)
+      if (this.game?.networked && ['playing', 'paused'].includes(this.state)) {
+        this.game.pump();
+        if (this.state === 'paused' && this.game.over) this.finishGame();
+      }
+      return;
+    }
     // 방장이 출발하면 (대기실이나 결과 화면에 있던) 모두 시작. 진행 중인 방에 들어오면 바로 합류
     const view = this.raid.view;
     if (['lobby', 'result'].includes(this.state) && view?.status === 'running' && view.round !== this.raidRound
@@ -351,6 +398,7 @@ const App = {
       bridgeLatencyMs: this.settings.bridgeLatencyMs,
       bridgeHazards: this.settings.bridgeHazards,
       bridgeLevel: this.trainLevel || 0,
+      net: this.isTrainMode() && this.towerStart && this.raid?.tower ? { session: this.raid, start: this.towerStart } : null,
     };
   },
 
@@ -425,7 +473,7 @@ const App = {
         if (this.lastRecordId) updateGame(this.lastRecordId, { rating: Number(button.dataset.rating) });
       };
     });
-    $('#btn-again').onclick = () => (this.isRaidMode() ? this.openLobby() : this.startCountdown());
+    $('#btn-again').onclick = () => (this.isRaidMode() || this.towerStart ? this.openLobby() : this.startCountdown());
     $('#btn-levels').onclick = () => this.openLevels();
     $('#btn-next').onclick = () => {
       this.leaveRaid();
@@ -435,7 +483,7 @@ const App = {
 
   renderResult(record, previousBest) {
     const reasons = { time: '시간이 다 됐어요!', quit: '그만했어요', blocked: '블록이 꼭대기까지 쌓였어요', lockout: '블록이 꼭대기까지 쌓였어요', garbage: '방해 줄에 밀려났어요',
-      fell: '계단이 모자라 물에 잠겼어요!', arrived: '꼭대기에 올랐어요!' };
+      fell: '계단이 모자라 물에 잠겼어요!', arrived: '꼭대기에 올랐어요!', 'host-lost': '방장 태블릿 연결이 끊겼어요' };
     $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
     $('#result-reason').textContent = reasons[record.endReason] || '';
     const isRace = Array.isArray(record.distanceTrace);
@@ -443,7 +491,7 @@ const App = {
     const isBridge = !!variantById(record.variantId).bridge;
     $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace || isBridge ? ' m' : '');
     const trainLevel = isBridge ? levelById(record.level) : null;
-    $('#btn-levels').classList.toggle('hidden', !isBridge);
+    $('#btn-levels').classList.toggle('hidden', !isBridge || !!record.networked);
     if (isBridge) $('#result-reason').textContent = `${trainLevel ? `${trainLevel.name} · ` : ''}${reasons[record.endReason] || ''} · ${record.teamSize}명이 함께 · 팀 줄 ${record.lines}`;
     if (trainLevel && record.arrived) {
       // 탑: 점수는 오른 시간과 별
@@ -597,8 +645,14 @@ const App = {
       this.settings.raidTuning = cleanManual(this.settings.raidTuning, this.settings.raidDifficulty);
       this.saveAndRenderSettings();
     };
-    $('#btn-diff-down').onclick = () => { this.raid?.setDifficulty((this.raid.view?.difficulty ?? 3) - 1); this.rememberDifficulty(); };
-    $('#btn-diff-up').onclick = () => { this.raid?.setDifficulty((this.raid.view?.difficulty ?? 3) + 1); this.rememberDifficulty(); };
+    $('#btn-diff-down').onclick = () => {
+      if (this.raid?.tower) return this.raid.setLevel(-1), this.renderLobby();
+      this.raid?.setDifficulty((this.raid.view?.difficulty ?? 3) - 1); this.rememberDifficulty();
+    };
+    $('#btn-diff-up').onclick = () => {
+      if (this.raid?.tower) return this.raid.setLevel(1), this.renderLobby();
+      this.raid?.setDifficulty((this.raid.view?.difficulty ?? 3) + 1); this.rememberDifficulty();
+    };
     $('#btn-tuning-reset').onclick = () => {
       this.settings.raidTuning = {};
       this.saveAndRenderSettings();
@@ -803,7 +857,7 @@ const App = {
     } else if (this.state === 'title' && actions.confirm) {
       this.openLogin();
     } else if (this.state === 'result' && actions.confirm) {
-      if (this.isRaidMode()) this.openLobby();
+      if (this.isRaidMode() || this.towerStart) this.openLobby();
       else this.startCountdown();
     } else if (this.state === 'lobby') {
       this.lobbyTimer -= deltaSeconds;
@@ -835,7 +889,7 @@ const App = {
       if (this.pedalInput.link.wantLink && this.pedalInput.link.state !== 'ready') this.setPaused(true, 'link');
       return;
     }
-    if (this.game.settings.raid) return; // 레이드는 팀이 기다려 주지 않는다: 안 밟으면 피해만 없다
+    if (this.game.settings.raid || this.game.networked) return; // 레이드는 팀이 기다려 주지 않는다: 안 밟으면 피해만 없다
     this.idleSeconds = rpm < 3 ? this.idleSeconds + deltaSeconds : 0;
     if (this.settings.autoPauseSeconds > 0 && this.idleSeconds >= this.settings.autoPauseSeconds) this.setPaused(true, 'idle');
   },
