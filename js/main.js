@@ -157,6 +157,22 @@ const App = {
       };
     }
     window.addEventListener('resize', () => this.updateTouch());
+    // 휴대폰·태블릿: 누를 때마다 (전체 화면이 아니면) 전체 화면으로. 브라우저는 누른 순간에만 허락한다.
+    // 빠져나가도 다음에 누르면 다시. 안드로이드는 가로로도 고정한다 (아이폰은 웹 페이지가 전체 화면을 못 쓴다: 홈 화면에 추가)
+    document.addEventListener('pointerup', () => this.goFullscreen(), true);
+  },
+
+  goFullscreen() {
+    if (!this.touchWanted() || document.fullscreenElement || document.webkitFullscreenElement) return;
+    const root = document.documentElement;
+    const request = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!request) return;
+    try {
+      const result = request.call(root, { navigationUI: 'hide' });
+      Promise.resolve(result).then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+    } catch {
+      // 허락되지 않았다 (다음에 누를 때 다시)
+    }
   },
 
   // 판 중(카운트다운, 하는 중)에만 게임 위에 겹쳐 보인다. 휴대폰을 세워 들면 가로로 돌려 달라고 한다

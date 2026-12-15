@@ -1,0 +1,10 @@
+{
+  "name": "페달 블록 (가제)",
+  "short_name": "페달 블록",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1016",
+  "theme_color": "#0b1016"
+}

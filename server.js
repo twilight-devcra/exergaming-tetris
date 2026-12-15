@@ -5,7 +5,7 @@ const { attachRelay } = require('./relay/relay.js');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const port = process.env.PORT || 5173;
 // 같은 와이파이의 휴대폰·태블릿이 열 주소: 이 PC 의 지금 IPv4 (가상 어댑터는 빼고, 사설 주소 먼저). 방 화면의 QR 코드가 쓴다
 function lanAddresses() {
