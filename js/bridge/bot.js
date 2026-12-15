@@ -123,7 +123,7 @@ export class BridgeBot {
 
   actions(deltaSeconds) {
     this.t += deltaSeconds;
-    const actions = { moveSteps: 0, rotateCW: false, rotateCCW: false, hold: false };
+    const actions = { moveSteps: 0, rotateCW: false, rotateCCW: false };
     const piece = this.client.pilot.piece;
     if (!piece) { this.plan = null; return actions; }
     if (!this.plan) {

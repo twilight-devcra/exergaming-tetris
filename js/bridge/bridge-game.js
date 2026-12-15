@@ -147,7 +147,7 @@ export class BridgeGame {
   get targetRpm() { return this.settings.targetRpm; }
   get bridge() { return this.me.bridge; }
 
-  // actions: { moveSteps, softDrop, rotateCW, rotateCCW, hardDrop, hold } — 아래 키와 세게 떨어뜨리기는 이 모드에서 쓰지 않는다 (페달로만 빨리)
+  // actions: { moveSteps, softDrop, rotateCW, rotateCCW, hardDrop, hold } — 아래 키, 세게 떨어뜨리기, 보관은 이 모드에서 쓰지 않는다 (페달로만 빨리)
   update(deltaSeconds, actions, rpm) {
     if (this.over) return;
     this.rpm = rpm;

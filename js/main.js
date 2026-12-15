@@ -157,7 +157,7 @@ const App = {
   updateTouch() {
     const show = this.touchWanted() && ['countdown', 'playing'].includes(this.state);
     const pad = $('#touch-pad');
-    pad.classList.toggle('no-drop', this.isTrainMode()); // 마법사의 탑에는 내리기가 없다 (페달로만 빨리)
+    pad.classList.toggle('tower-pad', this.isTrainMode()); // 마법사의 탑에는 내리기와 보관이 없다 (페달로만 빨리)
     // PC 페달 시뮬레이터 창은 터치 버튼을 쓰는 기기에서는 감춘다 (터치 버튼의 밟기·자동이 대신한다)
     $('#simulator').classList.toggle('hidden', !this.settings.showSimulator || this.touchWanted());
     if (pad.classList.contains('hidden') === !show && document.body.classList.contains('touch-on') === show) return;

@@ -246,8 +246,6 @@ export class Pilot {
     this.queue = [];
     this.refill();
     this.piece = null;
-    this.holdType = null;
-    this.holdUsed = false;
     this.gravity = 0;
     this.lockTimer = 0;
     this.lockResets = 0;
@@ -295,15 +293,6 @@ export class Pilot {
     return false;
   }
 
-  hold(grid, zone) {
-    if (!this.piece || this.holdUsed || isWeird(this.piece.type)) return false; // 괴상한 조각은 보관해서 피할 수 없다
-    const current = this.piece.type;
-    this.piece = null;
-    const ok = this.holdType ? this.place(grid, zone, this.holdType) : this.spawn(grid, zone);
-    this.holdType = current;
-    this.holdUsed = true;
-    return ok;
-  }
 
   afterManeuver() {
     if (this.piece.y > this.lowestY) {
@@ -372,7 +361,6 @@ export class Pilot {
     if (this.lockTimer < BRIDGE.LOCK_DELAY && this.lockResets < BRIDGE.MAX_LOCK_RESETS) return null;
     const locked = { type: this.piece.type, cells: cellsOf(this.piece) };
     this.piece = null;
-    this.holdUsed = false;
     return locked;
   }
 
@@ -387,6 +375,5 @@ export class Pilot {
       }
     }
     this.piece = null;
-    this.holdUsed = false;
   }
 }

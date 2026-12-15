@@ -82,7 +82,7 @@ export class BridgeClient {
     return grid;
   }
 
-  // ratio = 페달 (목표 대비). actions = { moveSteps, rotateCW, rotateCCW, hold } (아래 키·세게 떨어뜨리기는 이 모드에 없다)
+  // ratio = 페달 (목표 대비). actions = { moveSteps, rotateCW, rotateCCW } (아래 키·세게 떨어뜨리기·보관은 이 모드에 없다)
   update(deltaSeconds, actions, ratio) {
     this.clock += deltaSeconds;
     this.bridge.since += deltaSeconds;
@@ -106,7 +106,6 @@ export class BridgeClient {
       }
     }
     if (pilot.piece) {
-      if (actions.hold) pilot.hold(grid, this.zone);
       if (actions.rotateCW) pilot.rotate(grid, 1);
       if (actions.rotateCCW) pilot.rotate(grid, -1);
       if (actions.moveSteps) {

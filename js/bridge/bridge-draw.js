@@ -866,13 +866,11 @@ export class BridgeView {
   drawSides(painter, { left, right, sideWidth, board, cell }) {
     const game = this.game;
     const pilot = game.me.pilot;
-    // 왼쪽: 홀드, 페달
-    let y = painter.panel({ x: left, y: board.y, width: sideWidth, height: cell * 3.6 }, '홀드');
-    if (pilot.holdType) painter.piece(pilot.holdType, left + sideWidth / 2, y + cell * 1.1, cell * 0.7, pilot.holdUsed ? 0.35 : 1, game.players[game.meIndex].color);
+    // 왼쪽: 페달 (보관은 이 모드에 없다)
     const gear = game.me.gear;
-    const gaugeTop = board.y + cell * 4;
-    const gaugeHeight = board.height - cell * 4;
-    y = painter.panel({ x: left, y: gaugeTop, width: sideWidth, height: gaugeHeight }, '페달');
+    const gaugeTop = board.y;
+    const gaugeHeight = board.height;
+    let y = painter.panel({ x: left, y: gaugeTop, width: sideWidth, height: gaugeHeight }, '페달');
     // 페달 막대: 숫자·눈금 없이 하나뿐. 최근 몇 초 동안 밟은 만큼 천천히 차오르고 (블록이 떨어지는 빠르기와 같은 값),
     // 목표 속도면 꽉 찬다. 목표보다 빠르면 반짝인다. 색: 빨강 → 노랑 → 초록
     const barWidth = cell * 1.6;

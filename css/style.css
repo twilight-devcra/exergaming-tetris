@@ -241,22 +241,22 @@ body.touch-on canvas#game { inset: auto; top: 0; left: 0; width: 100%; height: c
 .tp-pause { font-size: 18px; }
 .tp-rpm { text-align: center; font-family: var(--hud-font); font-size: 13px; color: var(--quiet); align-self: center; }
 .tp-rpm span { font-size: 18px; color: var(--text); font-weight: 700; }
-.touch-pad.no-drop .tp-drop { display: none; }
+.touch-pad.tower-pad .tp-drop, .touch-pad.tower-pad .tp-hold { display: none; }
 /* 세로: 아래 띠 = 이동 | 페달 | 돌리기 */
 .tp-move { left: 0; bottom: 0; width: 37%; height: var(--tp-h); grid-template: "soft soft" 1fr "left right" 1.6fr / 1fr 1fr; }
 .tp-left { grid-area: left; } .tp-right { grid-area: right; } .tp-soft { grid-area: soft; }
-.touch-pad.no-drop .tp-move { grid-template: "left right" 1fr / 1fr 1fr; }
+.touch-pad.tower-pad .tp-move { grid-template: "left right" 1fr / 1fr 1fr; }
 .tp-pedal { left: 37%; bottom: 0; width: 26%; height: var(--tp-h); grid-template-rows: 2fr 1fr auto; }
 .tp-act { right: 0; bottom: 0; width: 37%; height: var(--tp-h); grid-template: "pause hold" 0.8fr "hard hard" 0.8fr "ccw cw" 1.6fr / 1fr 1fr; }
 .tp-pause { grid-area: pause; } .tp-hold { grid-area: hold; } .tp-ccw { grid-area: ccw; } .tp-cw { grid-area: cw; } .tp-hard { grid-area: hard; }
-.touch-pad.no-drop .tp-act { grid-template: "pause hold" 1fr "ccw cw" 1.6fr / 1fr 1fr; }
+.touch-pad.tower-pad .tp-act { grid-template: "pause pause" 1fr "ccw cw" 1.6fr / 1fr 1fr; }
 /* 가로: 왼쪽 = 페달 위, 이동 아래 / 오른쪽 = 멈춤·보관 위, 돌리기 아래 (엄지가 닿는 곳) */
 @media (orientation: landscape) {
   body.touch-on canvas#game { left: var(--tp-w); width: calc(100% - 2 * var(--tp-w)); height: 100%; }
   .tp-move { top: auto; bottom: 0; left: 0; width: var(--tp-w); height: 55%; }
   .tp-pedal { top: 0; bottom: auto; left: 0; width: var(--tp-w); height: 45%; grid-template-rows: 2fr 1fr auto; }
   .tp-act { top: 0; bottom: 0; right: 0; width: var(--tp-w); height: 100%; grid-template: "pause hold" 0.7fr "hard hard" 0.9fr "ccw ccw" 1.3fr "cw cw" 1.3fr / 1fr 1fr; }
-  .touch-pad.no-drop .tp-act { grid-template: "pause hold" 0.7fr "ccw ccw" 1.3fr "cw cw" 1.3fr / 1fr 1fr; }
+  .touch-pad.tower-pad .tp-act { grid-template: "pause pause" 0.7fr "ccw ccw" 1.3fr "cw cw" 1.3fr / 1fr 1fr; }
 }
 .touch-setting { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .touch-setting .sim-presets { max-width: 360px; }
