@@ -1008,144 +1008,148 @@ export class BridgeView {
 
   // 끝 장면: 친구가 떨어지고, 걸은 거리
   // ---------- 시작 소개 (main 이 카운트다운 전에 보여 준다. t = 시작부터 초, 누르면 건너뛴다) ----------
-  // 오를 탑, 함께 오르는 팀, 규칙 세 가지, 이 탑에서 마법사가 쓰는 방해. 뒤에는 흐리게 깐 판
+  // 할 일 한 줄 + 움직이는 그림: 여러 사람의 블록이 모여 한 줄을 채우고, 그 줄이 지워져 계단이 되고, 팀이 한 칸 오른다
   drawIntro(painter, screen, t) {
     const game = this.game;
     const context = painter.context;
     this.draw(painter, screen, null, 0);
-    context.fillStyle = withAlpha(THEME.scrim, 0.82 * easeOut(t / 0.3));
+    context.fillStyle = withAlpha(THEME.scrim, 0.85 * easeOut(t / 0.3));
     context.fillRect(screen.x, screen.y, screen.width, screen.height);
-    const u = Math.max(12, Math.min(screen.width / 30, screen.height / 17, 30)); // 큰 화면에서도 가운데 한 장 크기로
+    const u = Math.max(12, Math.min(screen.width / 26, screen.height / 13, 32));
     const savedUnit = painter.unit;
     painter.unit = u;
-    const width = Math.min(screen.width - u * 2, u * 26);
-    const left = screen.x + (screen.width - width) / 2;
-    let y = screen.y + Math.max(u * 0.6, (screen.height - u * 15.4) / 2);
-    const appear = (at, dx = 0) => {
-      const p = easeOut((t - at) / 0.35);
-      context.globalAlpha = p;
-      return (1 - p) * dx;
-    };
-    // 머리: 탑 이름과 높이, 목표 한 줄
-    const level = game.level;
-    let slide = appear(0, -u * 2);
-    painter.label('마법사의 탑 · 협동', left + slide, y + u * 0.5, { color: THEME.accent, size: 0.5 });
-    painter.text(level ? level.name : '끝없는 탑', left + slide, y + u * 1.85, { size: 1.25, display: true });
-    painter.label(level ? `꼭대기까지 ${level.distance} m` : '꼭대기가 없어요 · 얼마나 높이?', left + width, y + u * 1.75, { align: 'right', size: 0.5, color: THEME.text });
-    painter.text('물이 차오르기 전에, 다 같이 계단을 쌓아 마법사의 성으로!', left + slide, y + u * 2.85, { size: 0.55, color: THEME.quiet });
-    y += u * 3.6;
-    // 팀: 색깔 옷을 입은 친구들이 차례로 나온다
-    const players = game.players;
-    const step = Math.min(u * 3.2, width / Math.max(1, players.length));
-    players.forEach((player, index) => {
-      const at = 0.4 + index * 0.15;
-      if (t < at) return;
-      const hop = appear(at, 0);
-      const x = left + step * (index + 0.5);
-      drawClimber(context, { x, y: y + u * 1.9 + hop, u: u * 1.5, color: player.color, time: t, mood: 'stand', me: index === game.meIndex, phase: index * 1.7 });
-      const name = index === game.meIndex ? '나' : player.bot ? `${index + 1} · 봇` : player.name || `${index + 1}`;
-      painter.text(name, x, y + u * 2.75, { size: 0.42, weight: 700, align: 'center', color: index === game.meIndex ? player.color : THEME.text });
-    });
+    const cx = screen.x + screen.width / 2;
+    let y = screen.y + Math.max(u * 0.5, (screen.height - u * 11.6) / 2);
+    context.globalAlpha = easeOut(t / 0.4);
+    painter.label(game.level ? `${game.level.name} · ${game.level.distance} m` : '끝없는 탑', cx, y + u * 0.6, { align: 'center', size: 0.55, color: THEME.accent });
+    painter.text('다 같이 줄을 채워 탑을 올라요!', cx, y + u * 1.9, { size: 1.05, display: true, align: 'center' });
     context.globalAlpha = 1;
-    y += u * 3.5;
-    // 규칙 세 가지: 그림 + 한 줄
-    const rules = [
-      { draw: (x, cy) => this.iconPedal(context, x, cy, u, t), text: '페달을 밟는 만큼 블록이 빨리 떨어져요' },
-      { draw: (x, cy) => this.iconStep(context, x, cy, u, t), text: '줄을 꽉 채우면 계단이 한 칸 생겨요' },
-      { draw: (x, cy) => this.iconWipe(context, x, cy, u, t), text: '내 구역이 꼭대기까지 차면 통째로 비워져요' },
-    ];
-    rules.forEach((rule, index) => {
-      const at = 0.9 + index * 0.45;
-      if (t < at) return;
-      slide = appear(at, u * 2);
-      const cy = y + index * u * 1.75 + u * 0.7;
-      rule.draw(left + u * 0.9 + slide, cy);
-      painter.text(rule.text, left + u * 2.3 + slide, cy + u * 0.22, { size: 0.62, weight: 700 });
-    });
-    context.globalAlpha = 1;
-    y += u * 5.4;
-    // 마법사의 방해 (이 탑에서 쓰는 것)
-    const kinds = game.settings.bridgeHazards === false ? [] : level?.hazards || BRIDGE.HAZARD_KINDS;
-    if (t > 2.4) {
-      slide = appear(2.4, u * 2);
-      painter.label('마법사의 방해', left + slide, y + u * 0.35, { size: 0.42 });
-      let x = left + u * 4.2 + slide;
-      if (!kinds.length) painter.text('없음 (연습)', x, y + u * 0.4, { size: 0.5, color: THEME.quiet });
-      for (const kind of kinds) {
-        const label = HAZARD_WORDS[kind].title;
-        context.font = `700 ${Math.round(u * 0.5)}px sans-serif`;
-        const chip = context.measureText(label).width + u * 1.0;
-        painter.roundRect(x, y - u * 0.2, chip, u * 0.85, u * 0.42, withAlpha(THEME.danger, 0.18), withAlpha(THEME.danger, 0.7), 1.5);
-        painter.text(label, x + chip / 2, y + u * 0.4, { size: 0.5, weight: 700, align: 'center' });
-        x += chip + u * 0.4;
-      }
-      context.globalAlpha = 1;
-    }
-    y += u * 1.4;
-    painter.bar({ x: left, y, width, height: 3 }, t / this.introSeconds(), THEME.accent);
-    painter.label(matchMedia('(pointer: coarse)').matches ? '누르면 건너뛰기' : 'Enter · 건너뛰기', left + width, y + u * 0.7, { align: 'right', size: 0.38 });
+    y += u * 2.7;
+    this.drawIntroScene(context, cx, y, u, t);
+    y += u * 7.6;
+    const barWidth = Math.min(screen.width - u * 2, u * 16);
+    painter.bar({ x: cx - barWidth / 2, y, width: barWidth, height: 3 }, t / this.introSeconds(), THEME.accent);
+    painter.label(matchMedia('(pointer: coarse)').matches ? '누르면 건너뛰기' : 'Enter · 건너뛰기', cx + barWidth / 2, y + u * 0.7, { align: 'right', size: 0.38 });
     painter.unit = savedUnit;
   }
 
   introSeconds() { return 7; }
 
-  // 페달: 체인링 + 돌아가는 크랭크
-  iconPedal(context, x, y, u, t) {
-    const r = u * 0.42;
-    context.save();
-    context.strokeStyle = THEME.accent;
-    context.lineWidth = Math.max(2, u * 0.09);
-    context.beginPath();
-    context.arc(x, y, r, 0, Math.PI * 2);
-    context.stroke();
-    const angle = t * 5;
-    const px = x + Math.cos(angle) * r * 1.25;
-    const py = y + Math.sin(angle) * r * 1.25;
-    context.lineCap = 'round';
-    context.lineWidth = Math.max(2, u * 0.13);
-    context.beginPath();
-    context.moveTo(x, y);
-    context.lineTo(px, py);
-    context.stroke();
-    context.fillStyle = THEME.text;
-    context.fillRect(px - u * 0.25, py - u * 0.07, u * 0.5, u * 0.14);
-    context.restore();
-  }
-
-  // 줄 → 계단: 꽉 찬 줄 하나가 깜빡이고, 옆에 계단 한 칸
-  iconStep(context, x, y, u, t) {
-    const cell = u * 0.24;
-    const blink = 0.55 + 0.45 * Math.sin(t * 6);
-    context.save();
-    context.fillStyle = withAlpha(THEME.good, blink);
-    for (let i = 0; i < 4; i++) context.fillRect(x - u * 0.75 + i * cell, y - cell / 2, cell - 1.5, cell - 1.5);
-    context.fillStyle = THEME.text;
-    context.beginPath();
-    context.moveTo(x + u * 0.3, y + u * 0.35);
-    context.lineTo(x + u * 0.3, y);
-    context.lineTo(x + u * 0.6, y);
-    context.lineTo(x + u * 0.6, y - u * 0.35);
-    context.lineTo(x + u * 0.9, y - u * 0.35);
-    context.lineTo(x + u * 0.9, y + u * 0.35);
-    context.closePath();
-    context.fill();
-    context.restore();
-  }
-
-  // 구역 비움: 내 구역 테두리가 빨갛게 번쩍
-  iconWipe(context, x, y, u, t) {
-    const flash = (t * 1.2) % 1 < 0.5;
-    context.save();
-    context.strokeStyle = flash ? THEME.danger : THEME.quiet;
-    context.lineWidth = Math.max(2, u * 0.08);
-    context.setLineDash([u * 0.12, u * 0.1]);
-    context.strokeRect(x - u * 0.35, y - u * 0.5, u * 0.7, u * 1.0);
-    context.setLineDash([]);
-    if (!flash) {
-      context.fillStyle = withAlpha(THEME.text, 0.7);
-      context.fillRect(x - u * 0.28, y - u * 0.43, u * 0.56, u * 0.86);
+  // 움직이는 그림 (한 번에 4.4초, 되풀이): 왼쪽은 작은 보드, 가운데 화살표, 오른쪽은 계단과 팀
+  // 0~1.5 세 사람의 블록이 차례로 떨어져 맨 아랫줄을 채운다 → 1.6 줄이 번쩍 → 2.0 줄의 칸들이 색 그대로 계단 자리로 날아가
+  // → 2.6 새 계단이 된다 → 2.9 팀이 한 칸 폴짝 오른다
+  drawIntroScene(context, cx, top, u, time) {
+    const t = time % 4.4;
+    const c = u * 0.8;                       // 보드 한 칸
+    const cols = 8;
+    const rows = 5;
+    const steps = { w: u * 1.6, h: u * 0.75 }; // 계단 한 칸
+    const gap = u * 2.4;
+    const total = cols * c + gap + steps.w * 4;
+    const boardX = cx - total / 2;
+    const boardY = top + u * 1.2;
+    const bottom = boardY + rows * c;
+    steps.x = boardX + cols * c + gap;
+    steps.base = bottom;
+    // 사람마다 색 하나 (혼자라도 친구 색을 보여 준다: 같이 하는 놀이)
+    const colors = [0, 1, 2].map((i) => this.game.players[i]?.color || ['#22e5ff', '#ff5cd6', '#ffb020'][i]);
+    // 보드 틀
+    context.fillStyle = withAlpha(THEME.boardBackground, 0.9);
+    context.fillRect(boardX, boardY, cols * c, rows * c);
+    context.strokeStyle = THEME.panelEdge;
+    context.lineWidth = 2;
+    context.strokeRect(boardX - 1, boardY - 1, cols * c + 2, rows * c + 2);
+    // 블록 셋. 칸 = [x, 아래에서 몇째 줄] (0 = 맨 아랫줄)
+    const pieces = [
+      { color: colors[0], at: 0.0, cells: [[0, 0], [1, 0], [2, 0], [0, 1]] },
+      { color: colors[1], at: 0.5, cells: [[3, 0], [4, 0], [3, 1], [4, 1]] },
+      { color: colors[2], at: 1.0, cells: [[5, 0], [6, 0], [7, 0], [6, 1]] },
+    ];
+    const cleared = t >= 2.0;
+    const settle = easeOut((t - 2.0) / 0.3); // 지운 뒤 위 칸이 한 줄 내려온다
+    for (const piece of pieces) {
+      if (t < piece.at) continue;
+      const drop = (1 - easeOut((t - piece.at) / 0.45)) * (rows - 1) * c;
+      for (const [x, row] of piece.cells) {
+        if (row === 0 && cleared) continue;
+        this.introCell(context, boardX + x * c, bottom - (row + 1) * c - drop + (row > 0 && cleared ? settle * c : 0), c, piece.color);
+      }
     }
+    if (t >= 1.6 && t < 2.0) {
+      context.fillStyle = withAlpha('#ffffff', 0.3 + 0.45 * (0.5 + 0.5 * Math.sin((t - 1.6) * 40)));
+      context.fillRect(boardX, bottom - c, cols * c, c);
+    }
+    // 화살표: 줄 → 계단
+    const arrowX = boardX + cols * c + gap / 2;
+    const arrowY = bottom - c * 1.5;
+    const pulse = t >= 1.6 && t < 2.8 ? 1 : 0.35;
+    context.save();
+    context.globalAlpha *= pulse;
+    context.strokeStyle = THEME.accent;
+    context.lineWidth = Math.max(2, u * 0.12);
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.moveTo(arrowX - u * 0.6, arrowY);
+    context.lineTo(arrowX + u * 0.5, arrowY);
+    context.moveTo(arrowX + u * 0.15, arrowY - u * 0.35);
+    context.lineTo(arrowX + u * 0.5, arrowY);
+    context.lineTo(arrowX + u * 0.15, arrowY + u * 0.35);
+    context.stroke();
     context.restore();
+    // 계단: 처음 셋 + 줄이 바뀐 새 계단 (넷째)
+    const stepTop = (index) => steps.base - (index + 1) * steps.h;
+    const drawStep = (index, alpha = 1) => {
+      const x = steps.x + index * steps.w;
+      const y = stepTop(index);
+      context.fillStyle = withAlpha(ART_COLORS.stoneLight, alpha);
+      context.fillRect(x, y, steps.w, steps.base - y);
+      context.strokeStyle = withAlpha('#000000', 0.25 * alpha);
+      context.lineWidth = 1.5;
+      context.strokeRect(x + 0.75, y + 0.75, steps.w - 1.5, steps.h - 1.5);
+    };
+    for (let i = 0; i < 3; i++) drawStep(i);
+    if (t >= 2.5) drawStep(3, easeOut((t - 2.5) / 0.2));
+    // 날아가는 줄: 칸마다 색 그대로, 새 계단 자리에 나란히 모인다
+    if (t >= 2.0 && t < 2.75) {
+      const p = easeOut((t - 2.0) / 0.55);
+      const rowColor = (x) => pieces.find((piece) => piece.cells.some(([px, row]) => px === x && row === 0)).color;
+      context.save();
+      context.globalAlpha *= t > 2.55 ? 1 - (t - 2.55) / 0.2 : 1;
+      for (let x = 0; x < cols; x++) {
+        const fromX = boardX + x * c;
+        const toX = steps.x + 3 * steps.w + (x / cols) * steps.w;
+        const width = c + (steps.w / cols - c) * p;
+        const height = c + (steps.h - c) * p;
+        const fromY = bottom - c;
+        const toY = stepTop(3);
+        const arc = Math.sin(p * Math.PI) * u * 0.8;
+        context.fillStyle = rowColor(x);
+        context.fillRect(fromX + (toX - fromX) * p, fromY + (toY - fromY) * p - arc, Math.max(2, width - 1), height);
+      }
+      context.restore();
+    }
+    // 물: 계단 아래에서 찰랑
+    context.fillStyle = withAlpha(ART_COLORS.water, 0.85);
+    const waterY = steps.base - steps.h * 0.4 + Math.sin(time * 3) * u * 0.06;
+    context.fillRect(steps.x - u * 0.2, waterY, steps.w * 4 + u * 0.4, steps.base + u * 0.3 - waterY);
+    // 팀: 셋째 계단에 서 있다가, 새 계단이 생기면 한 칸 오른다
+    this.game.players.slice(0, 4).forEach((player, index) => {
+      const delay = index * 0.08;
+      const p = t < 2.9 + delay ? 0 : easeOut((t - 2.9 - delay) / 0.45);
+      const stepIndex = p >= 0.5 ? 3 : 2;
+      const footX = steps.x + (2 + p) * steps.w + steps.w * (0.2 + index * 0.18);
+      const footY = stepTop(stepIndex) - Math.sin(p * Math.PI) * u * 0.45;
+      const mood = p > 0 && p < 1 ? 'walk' : t > 3.4 ? 'cheer' : 'stand';
+      drawClimber(context, { x: footX, y: footY, u: u * 0.95, color: player.color, time, mood, me: index === this.game.meIndex, phase: index * 1.7 });
+    });
+  }
+
+  introCell(context, x, y, size, color) {
+    context.fillStyle = color;
+    context.fillRect(x + 1, y + 1, size - 2, size - 2);
+    context.fillStyle = withAlpha('#ffffff', 0.25);
+    context.fillRect(x + 1, y + 1, size - 2, size * 0.18);
   }
 
   drawFinish(painter, screen, t) {
