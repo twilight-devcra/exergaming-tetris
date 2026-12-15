@@ -131,6 +131,17 @@ const App = {
       });
       for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, up);
     }
+    // 밟기: 누를 때마다 반 바퀴 (A / D 를 번갈아 누른 것과 같다). 누르면 자동 페달은 끈다
+    const pedalButton = $('#tp-pedal');
+    let foot = 'KeyA';
+    pedalButton.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      pedalButton.classList.add('down');
+      if (this.pedalInput.pedal.autoRpm > 0) this.setAutoRpm(0);
+      foot = foot === 'KeyA' ? 'KeyD' : 'KeyA';
+      this.pedalInput.pedal.press(foot);
+    });
+    for (const name of ['pointerup', 'pointercancel', 'pointerleave']) pedalButton.addEventListener(name, () => pedalButton.classList.remove('down'));
     // 자동: 끔 → 목표의 70% → 100% → 130%
     $('#tp-auto').addEventListener('pointerdown', (event) => {
       event.preventDefault();
