@@ -1055,14 +1055,21 @@ const App = {
     // 휴대폰을 세워 들었다: 가로로 돌릴 때까지 기다린다 (여럿이 하는 판은 연결만 돌린다)
     const waitTurn = !$('#rotate-hint').classList.contains('hidden');
 
-    if (waitTurn && ['intro', 'countdown', 'playing'].includes(this.state)) {
+    // 여럿이 하는 판은 모두 같은 순간에 시작한다: 세워 든 휴대폰도 소개·카운트다운 시계는 그대로 흐른다
+    const sharedClock = this.game?.networked && ['intro', 'countdown'].includes(this.state);
+    if (waitTurn && !sharedClock && ['intro', 'countdown', 'playing'].includes(this.state)) {
       if (this.state === 'playing' && this.game.variant.idle) {
         this.game.variant.idle();
         if (this.game.over) this.finishGame();
       }
     } else if (this.state === 'intro') {
       this.sceneTime += deltaSeconds;
-      if (this.sceneTime >= this.game.variant.introSeconds() || (skip && this.sceneTime > 0.3)) this.show('countdown');
+      const introLeft = this.game.variant.introSeconds() - this.sceneTime;
+      if (introLeft <= 0 || (skip && this.sceneTime > 0.3)) {
+        // 여럿이 하는 판: 건너뛰어도 먼저 시작하지 않는다. 남은 소개 시간만큼 카운트다운이 길어진다
+        if (this.game.networked && introLeft > 0) this.countdown += introLeft;
+        this.show('countdown');
+      }
     } else if (this.state === 'finish') {
       this.sceneTime += deltaSeconds;
       if (this.sceneTime >= this.game.variant.finishSeconds() || (skip && this.sceneTime > 1)) this.show('result');
@@ -1110,7 +1117,8 @@ const App = {
       overlay = { scene: (painter, screen) => this.game.variant.drawFinish(painter, screen, this.sceneTime) };
     } else if (this.state === 'countdown') {
       // quietCountdown: 숫자만 (설명 글 없이)
-      overlay = this.game.variant.quietCountdown ? { big: String(Math.ceil(this.countdown)) }
+      overlay = this.game.variant.quietCountdown
+        ? { big: String(Math.ceil(this.countdown)), lines: this.countdown > COUNTDOWN_SECONDS ? ['다 같이 시작해요'] : [] }
         : { big: String(Math.ceil(this.countdown)), title: this.game.variant.constructor.title, lines: [...this.game.variant.constructor.howTo, '페달을 밟으며 준비하세요!'] };
     }
     this.renderer.draw(inGame ? this.game : null, overlay, deltaSeconds);
