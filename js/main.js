@@ -73,6 +73,7 @@ const App = {
     this.bindResult();
     this.bindSettings();
     this.bindSimulator();
+    this.bindTouch();
     this.controls.onRawKey = (event) => this.onRawKey(event);
     $('#game').addEventListener('pointerdown', () => { this.tapped = true; });
     this.pedalInput.onStatus = (state, detail) => this.showPedalStatus(state, detail);
@@ -97,7 +98,88 @@ const App = {
     const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
     if (state === 'title') $('#title-variant').textContent = variantById(this.settings.variantId).title;
-    $('#simulator').classList.toggle('hidden', !this.settings.showSimulator);
+    this.updateTouch();
+  },
+
+  // ---------- 화면 터치 버튼 (휴대폰·태블릿) ----------
+  touchWanted() {
+    const mode = this.settings.touchControls || 'auto';
+    if (mode !== 'auto') return mode === 'on';
+    return matchMedia('(pointer: coarse)').matches || new URLSearchParams(location.search).has('touch');
+  },
+
+  bindTouch() {
+    for (const button of document.querySelectorAll('#touch-pad [data-act]')) {
+      const action = button.dataset.act;
+      const up = (event) => {
+        if (!button.classList.contains('down')) return;
+        button.classList.remove('down');
+        this.controls.touchUp(action);
+        event.preventDefault();
+      };
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        button.setPointerCapture?.(event.pointerId);
+        button.classList.add('down');
+        this.controls.touchDown(action);
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, up);
+    }
+    // 밟기: 누를 때마다 반 바퀴 (A / D 를 번갈아 누른 것과 같다). 자동 페달은 끈다
+    const pedalButton = $('#tp-pedal');
+    let foot = 'KeyA';
+    pedalButton.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      pedalButton.classList.add('down');
+      if (this.pedalInput.pedal.autoRpm > 0) this.setAutoRpm(0);
+      foot = foot === 'KeyA' ? 'KeyD' : 'KeyA';
+      this.pedalInput.pedal.press(foot);
+    });
+    for (const name of ['pointerup', 'pointercancel', 'pointerleave']) pedalButton.addEventListener(name, () => pedalButton.classList.remove('down'));
+    // 자동: 끔 → 목표의 70% → 100% → 130%
+    $('#tp-auto').addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      const target = this.simulatorTarget();
+      const current = AUTO_PRESETS.findIndex((ratio) => Math.round(ratio * target) === this.pedalInput.pedal.autoRpm);
+      this.setAutoRatio(AUTO_PRESETS[(current + 1) % AUTO_PRESETS.length]);
+    });
+    for (const button of document.querySelectorAll('[data-touch]')) {
+      button.onclick = () => {
+        this.settings.touchControls = button.dataset.touch;
+        this.saveAndRenderSettings();
+        this.updateTouch();
+      };
+    }
+    window.addEventListener('resize', () => this.updateTouch());
+  },
+
+  // 판 중(카운트다운, 하는 중)에만 보인다. 보이는 동안 캔버스가 버튼 자리만큼 작아진다
+  updateTouch() {
+    const show = this.touchWanted() && ['countdown', 'playing'].includes(this.state);
+    const pad = $('#touch-pad');
+    pad.classList.toggle('no-drop', this.isTrainMode()); // 마법사의 탑에는 내리기가 없다 (페달로만 빨리)
+    // PC 페달 시뮬레이터 창은 터치 버튼을 쓰는 기기에서는 감춘다 (터치 버튼의 밟기·자동이 대신한다)
+    $('#simulator').classList.toggle('hidden', !this.settings.showSimulator || this.touchWanted());
+    if (pad.classList.contains('hidden') === !show && document.body.classList.contains('touch-on') === show) return;
+    pad.classList.toggle('hidden', !show);
+    document.body.classList.toggle('touch-on', show);
+    if (!show) {
+      for (const button of pad.querySelectorAll('.down')) button.classList.remove('down');
+      this.controls.touchHeld.clear();
+    }
+    this.renderer.resize();
+  },
+
+  updateTouchPanel(rpm) {
+    if (!document.body.classList.contains('touch-on')) return;
+    $('#tp-rpm').textContent = Math.round(rpm);
+    const target = this.simulatorTarget();
+    const auto = this.pedalInput.pedal.autoRpm;
+    const preset = AUTO_PRESETS.find((ratio) => ratio > 0 && Math.round(ratio * target) === auto);
+    const label = auto <= 0 ? '자동 끔' : preset ? `자동 ${Math.round(preset * 100)}%` : `자동 ${auto}`;
+    const button = $('#tp-auto');
+    if (button.textContent !== label) button.textContent = label;
+    button.classList.toggle('on', auto > 0);
   },
 
   bindTitle() {
@@ -714,7 +796,7 @@ const App = {
   saveAndRenderSettings() {
     saveSettings(this.settings);
     this.renderSettings();
-    $('#simulator').classList.toggle('hidden', !this.settings.showSimulator);
+    this.updateTouch();
   },
 
   renderSettings() {
@@ -727,6 +809,7 @@ const App = {
       $(`#set-${field}`).value = this.settings[field];
     }
     $('#set-showSimulator').checked = this.settings.showSimulator;
+    document.querySelectorAll('[data-touch]').forEach((button) => button.classList.toggle('selected', button.dataset.touch === (this.settings.touchControls || 'auto')));
     $('#set-bridgeHazards').checked = this.settings.bridgeHazards;
     $('#set-raidRelay').value = this.settings.raidRelay;
     // 보스 값: 고른 난이도의 값 + 손댄 값 (노란색)
@@ -824,6 +907,7 @@ const App = {
     const skip = actions.confirm || this.tapped;
     this.tapped = false;
     this.updateSimulatorPanel(rpm);
+    this.updateTouchPanel(rpm);
     this.tickRaid();
 
     if (this.state === 'intro') {

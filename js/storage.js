@@ -24,6 +24,7 @@ export const DEFAULT_SETTINGS = {
   revolutionsPerPiece: 1.5,   // 블록 하나에 필요한 바퀴 수
   autoPauseSeconds: 8,        // 센서 연결 중 이만큼 안 밟으면 일시정지 (0 = 끔)
   showSimulator: true,        // PC 테스트용 페달 시뮬레이터 표시
+  touchControls: 'auto',      // 화면 터치 버튼: auto (터치 화면이면) | on | off
   raidRelay: '',              // 레이드 중계 주소 (wss://...). 비우면 이 페이지를 연 서버
   raidDifficulty: 3,          // 레이드 난이도 1~15 (방을 만들 때 처음 값, 대기실에서 방장이 바꾼다)
   raidTuning: {},

@@ -169,6 +169,8 @@
           <label class="slider-row"><span class="slider-name">블록 하나에 필요한 바퀴</span><input type="number" id="set-revolutionsPerPiece" min="0.5" max="10" step="0.5"><span class="slider-unit">바퀴</span></label>
           <label class="slider-row"><span class="slider-name">안 밟으면 자동 멈춤 (0 = 끔)</span><input type="number" id="set-autoPauseSeconds" min="0" max="60" step="1"><span class="slider-unit">초</span></label>
           <label class="check"><input type="checkbox" id="set-showSimulator"> PC 페달 시뮬레이터 보이기</label>
+          <div class="touch-setting"><span class="slider-name">화면 터치 버튼 (휴대폰·태블릿)</span>
+            <div id="touch-modes" class="sim-presets"><button data-touch="auto">터치 화면이면</button><button data-touch="on">항상</button><button data-touch="off">끔</button></div></div>
         </div>
       </div>
       <div class="settings-page" data-page="raid">
@@ -203,6 +205,27 @@
   </section>
 
   <!-- PC 테스트용 페달 시뮬레이터 -->
+  <!-- 화면 터치 버튼: 휴대폰·태블릿에서 키보드와 페달 대신. 세로 화면은 아래 띠, 가로 화면은 양옆 (css .touch-pad) -->
+  <div id="touch-pad" class="touch-pad hidden">
+    <div class="tp-group tp-move">
+      <button class="tp-btn tp-left" data-act="left" aria-label="왼쪽">◀</button>
+      <button class="tp-btn tp-right" data-act="right" aria-label="오른쪽">▶</button>
+      <button class="tp-btn tp-soft tp-drop" data-act="softDrop" aria-label="천천히 내리기">▼</button>
+    </div>
+    <div class="tp-group tp-pedal">
+      <button id="tp-pedal" class="tp-btn tp-pedal-btn" aria-label="페달 밟기">밟기<small>톡톡 = 반 바퀴</small></button>
+      <button id="tp-auto" class="tp-btn tp-auto" aria-label="자동 페달">자동 끔</button>
+      <div class="tp-rpm"><span id="tp-rpm">0</span> RPM</div>
+    </div>
+    <div class="tp-group tp-act">
+      <button class="tp-btn tp-pause" data-act="pause" aria-label="멈춤">⏸</button>
+      <button class="tp-btn tp-hold" data-act="hold" aria-label="보관">보관</button>
+      <button class="tp-btn tp-ccw" data-act="rotateCCW" aria-label="왼쪽으로 돌리기">⟲</button>
+      <button class="tp-btn tp-cw" data-act="rotateCW" aria-label="오른쪽으로 돌리기">⟳</button>
+      <button class="tp-btn tp-hard tp-drop" data-act="hardDrop" aria-label="바로 내리기">⤓</button>
+    </div>
+  </div>
+
   <aside id="simulator" class="simulator hidden">
     <div class="sim-head"><strong>페달 시뮬레이터</strong> <span id="sim-source"></span></div>
     <div class="sim-rpm"><span id="sim-rpm">0</span> RPM</div>

@@ -25,6 +25,8 @@ Open the page in Chrome or Edge. Web Bluetooth for the pedal only works on `loca
 | Hold | C or Shift | X |
 | Pause | Esc | Start |
 
+**Phones and tablets.** On a touch screen, on-screen buttons appear during play (countdown and playing): ◀ ▶ (hold to repeat), ⟲ ⟳, 보관, ⏸, and ▼ / ⤓ except in 마법사의 탑, which has no drop keys. A middle column stands in for the pedal: **밟기** counts half a revolution per tap (like A / D), and **자동** cycles auto-pedal through off / 70% / 100% / 130% of the rider's target, so both thumbs stay free. In portrait they form a bar along the bottom; in landscape, a column on each side. The game canvas shrinks to the space left (`body.touch-on` in `css/style.css`), so the buttons never cover the board. The PC simulator panel is hidden on these devices. 설정 → 페달 → 화면 터치 버튼 chooses 터치 화면이면 (default: shown when the main pointer is a finger, or with `?touch` in the address), 항상 or 끔.
+
 ## Simulating the pedal on a PC
 
 The simulator panel (top left) is on by default. You can switch it off in 설정 (Settings).

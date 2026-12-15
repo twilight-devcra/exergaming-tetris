@@ -1,4 +1,4 @@
-// 키보드와 게임패드(핸들 컨트롤러)를 게임 동작으로 바꾼다. 컨트롤러 배치는 아직 정해지지 않아
+// 키보드, 게임패드(핸들 컨트롤러), 화면 터치 버튼을 게임 동작으로 바꾼다. 컨트롤러 배치는 아직 정해지지 않아
 // 표준 게임패드 배치를 가정한다 (두 컨트롤러 모두 받아들인다).
 const KEYBOARD = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowDown: 'softDrop',
@@ -21,6 +21,7 @@ export class Controls {
     this.keysHeld = new Set();
     this.keyEdges = new Set();
     this.gamepadHeld = new Set();
+    this.touchHeld = new Set();   // 화면 터치 버튼 (main.js bindTouch)
     this.previousHeld = new Set();
     this.direction = 0;
     this.dasTimer = 0;
@@ -39,8 +40,16 @@ export class Controls {
       const action = KEYBOARD[event.code];
       if (action) this.keysHeld.delete(action);
     });
-    window.addEventListener('blur', () => this.keysHeld.clear());
+    window.addEventListener('blur', () => { this.keysHeld.clear(); this.touchHeld.clear(); });
   }
+
+  // 터치 버튼: 누르면 키를 누른 것과 같다 (이동은 누르고 있으면 반복)
+  touchDown(action) {
+    this.keyEdges.add(action);
+    this.touchHeld.add(action);
+  }
+
+  touchUp(action) { this.touchHeld.delete(action); }
 
   pollGamepads() {
     this.gamepadHeld = new Set();
@@ -58,13 +67,13 @@ export class Controls {
   }
 
   held(action) {
-    return this.keysHeld.has(action) || this.gamepadHeld.has(action);
+    return this.keysHeld.has(action) || this.gamepadHeld.has(action) || this.touchHeld.has(action);
   }
 
   // 한 프레임의 동작. 이동은 처음 한 칸, DAS 뒤 ARR 간격으로 반복
   poll(deltaSeconds) {
     this.pollGamepads();
-    const nowHeld = new Set([...this.keysHeld, ...this.gamepadHeld]);
+    const nowHeld = new Set([...this.keysHeld, ...this.gamepadHeld, ...this.touchHeld]);
     const pressed = (action) => this.keyEdges.has(action) || (this.gamepadHeld.has(action) && !this.previousHeld.has(action));
     const edges = Object.fromEntries(EDGE_ACTIONS.map((action) => [action, pressed(action)]));
     // 왼쪽·오른쪽 키를 모두 누르고 있으면 나중에 누른 쪽

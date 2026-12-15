@@ -44,8 +44,9 @@ export class Renderer {
 
   resize() {
     const ratio = window.devicePixelRatio || 1;
-    this.width = window.innerWidth;
-    this.height = window.innerHeight;
+    // 캔버스 자리 (터치 버튼이 보이면 그만큼 작아진다: css body.touch-on)
+    this.width = this.canvas.clientWidth || window.innerWidth;
+    this.height = this.canvas.clientHeight || window.innerHeight;
     this.canvas.width = Math.round(this.width * ratio);
     this.canvas.height = Math.round(this.height * ratio);
     this.context.setTransform(ratio, 0, 0, ratio, 0, 0);
