@@ -260,4 +260,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .room-qr { width: 168px; height: 168px; flex: none; background: #fff; padding: 0; }
 .room-qr svg { width: 100%; height: 100%; display: block; }
 .room-invite-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.room-url { font-family: var(--hud-font); font-size: 15px; overflow-wrap: anywhere; color: var(--text); }
+.room-url { font-family: var(--hud-font); font-size: 15px; overflow-wrap: anywhere; color: var(--text);
+  -webkit-user-select: text; user-select: text; cursor: text; } /* 화면 전체는 고르기를 막아 두었다: 주소만 고를 수 있게 */
+.room-url-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.room-url-row button { padding: 4px 12px; font-size: 13px; }

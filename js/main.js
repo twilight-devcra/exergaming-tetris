@@ -393,6 +393,7 @@ const App = {
     $('#btn-bot-add').onclick = () => { this.raid?.addBot(); this.renderLobby(); };
     $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
     $('#btn-raid-start').onclick = () => this.raid?.start();
+    $('#btn-copy-url').onclick = () => this.copyInvite();
     $('#btn-lobby-back').onclick = () => {
       if (this.raid?.status === 'in-room' || this.raid?.status === 'connecting') {
         this.leaveRaid(); // 방에서 나와 방 고르기로
@@ -553,6 +554,29 @@ const App = {
     this.inviteShown = url;
     $('#room-qr').innerHTML = qrSvg(url);
     $('#room-url').textContent = url;
+  },
+
+  // 초대 주소 복사 (다른 PC 에 붙여 넣게). 클립보드 API 는 보안 페이지(https, localhost)에서만 된다: 아니면 옛 방식으로
+  async copyInvite() {
+    const text = $('#room-url').textContent;
+    const button = $('#btn-copy-url');
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.append(area);
+      area.select();
+      try { ok = document.execCommand('copy'); } catch { ok = false; }
+      area.remove();
+    }
+    button.textContent = ok ? '복사됨!' : '직접 골라 복사해 주세요';
+    clearTimeout(this.copyTimer);
+    this.copyTimer = setTimeout(() => { button.textContent = '복사'; }, 1800);
   },
 
   // 레이드 연결을 돌린다 (매 프레임, 화면이 가려지면 타이머로)
