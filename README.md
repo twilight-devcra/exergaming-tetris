@@ -2,6 +2,8 @@
 
 A falling-block puzzle played on a stationary bike. It has two modes: **레이스**, a solo distance race, and **레이드**, a co-op boss raid in space. A third, **마법사의 탑** (formerly 다리, then 기차), is a prototype of co-op on one shared board. Earlier variants (V1–V5 and the other raid screens) were removed; they are in git history. The UI is in Korean.
 
+**For now the grade / class / number screen is skipped** (`SKIP_LOGIN` in `js/main.js`): every game is recorded as 초5 1반 1번 (so the target cadence is the 5–6th-grade one, 60 RPM by default), and rooms and the result screen show this device's name instead, `플레이어 NN`, picked once per browser tab (it survives a reload; separate windows on one PC get different names). 다음 사람 is hidden. Set `SKIP_LOGIN = false` to bring the screen back.
+
 ## Run
 
 Play online: https://twilight-devcra.github.io/exergaming-tetris/ (redeployed automatically on every push to `main` by `.github/workflows/pages.yml`).

@@ -17,6 +17,21 @@ import {
 
 const $ = (selector) => document.querySelector(selector);
 const COUNTDOWN_SECONDS = 3;
+// 학년·반·번호 고르기 화면을 건너뛴다 (지금은 시험용). 다시 쓰려면 false.
+// 건너뛰면 모두 아래 학생으로 기록되고 (목표 RPM 은 이 학년 기준), 방 목록에는 이 기기의 이름(플레이어 NN)이 보인다
+const SKIP_LOGIN = true;
+const DEFAULT_PLAYER = { grade: 5, classNo: 1, studentNo: 1 };
+
+// 이 창의 이름 (새로 고쳐도 그대로): 방에서 누가 누구인지 알아보게. 창마다 따로 (한 PC 의 여러 창으로 시험할 때도 다르게)
+function deviceName() {
+  const key = 'pedal-block.deviceName';
+  let name = sessionStorage.getItem(key);
+  if (!name) {
+    name = `플레이어 ${10 + Math.floor(Math.random() * 90)}`;
+    sessionStorage.setItem(key, name);
+  }
+  return name;
+}
 const AUTO_PRESETS = [0, 0.7, 1, 1.3];
 const RAID_ERRORS = {
   'no-relay': '중계 서버 주소가 없어요. 설정에서 레이드 중계 주소를 넣거나, 혼자 연습을 해 보세요.',
@@ -254,6 +269,11 @@ const App = {
   },
 
   openLogin() {
+    if (SKIP_LOGIN) {
+      this.draft = { ...DEFAULT_PLAYER };
+      this.confirmLogin();
+      return;
+    }
     this.draft = { grade: null, classNo: null, studentNo: null };
     this.renderLogin();
     this.show('login');
@@ -279,7 +299,7 @@ const App = {
   confirmLogin() {
     const { grade, classNo, studentNo } = this.draft;
     if (!(grade && classNo && studentNo)) return;
-    this.player = { grade, classNo, studentNo };
+    this.player = { grade, classNo, studentNo, name: SKIP_LOGIN ? deviceName() : null };
     if (this.isRaidMode()) {
       this.leaveRaid(); // 다른 학생이 타면 새로 방을 고른다
       this.openLobby();
@@ -339,7 +359,7 @@ const App = {
 
   // ---------- 레이드 대기실 ----------
   isRaidMode() { return !!variantById(this.settings.variantId).raid; },
-  playerText() { return `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`; },
+  playerText() { return this.player.name || `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`; },
 
   bindLobby() {
     const pad = $('#code-pad');
@@ -592,7 +612,7 @@ const App = {
     this.game = VariantClass.createGame ? VariantClass.createGame(this.gameSettings(), Date.now())
       : new Game(VariantClass, this.gameSettings(), VariantClass.courseSeed ? VariantClass.courseSeed() : Date.now());
     if (this.game.variant.loadField) this.game.variant.loadField(this.player, loadGames());
-    this.renderer.playerLabel = `${gradeLabel(this.player.grade)} ${this.player.classNo}반 ${this.player.studentNo}번`;
+    this.renderer.playerLabel = this.playerText();
     this.renderer.resetRound();
     this.renderer.personalBest = personalBest(VariantClass.id, this.player);
     // 레이드: 방장의 카운트다운에 맞춘다 (늦게 들어오면 바로 시작)
@@ -632,7 +652,7 @@ const App = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       startedAt: Date.now() - Math.round(summary.durationSec * 1000),
       variantId,
-      ...this.player,
+      grade: this.player.grade, classNo: this.player.classNo, studentNo: this.player.studentNo, // 기기 이름은 기록하지 않는다
       ...summary,
       pedalSource: this.pedalInput.pedal.source,
       rating: null,
@@ -664,7 +684,8 @@ const App = {
   renderResult(record, previousBest) {
     const reasons = { time: '시간이 다 됐어요!', quit: '그만했어요', blocked: '블록이 꼭대기까지 쌓였어요', lockout: '블록이 꼭대기까지 쌓였어요', garbage: '방해 줄에 밀려났어요',
       fell: '계단이 모자라 물에 잠겼어요!', arrived: '꼭대기에 올랐어요!', 'host-lost': '방장 태블릿 연결이 끊겼어요' };
-    $('#result-player').textContent = `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번 · ${variantById(record.variantId).title}`;
+    $('#result-player').textContent = `${SKIP_LOGIN ? this.playerText() : `${gradeLabel(record.grade)} ${record.classNo}반 ${record.studentNo}번`} · ${variantById(record.variantId).title}`;
+    $('#btn-next').classList.toggle('hidden', SKIP_LOGIN); // 다음 사람: 고를 사람이 없다
     $('#result-reason').textContent = reasons[record.endReason] || '';
     const isRace = Array.isArray(record.distanceTrace);
     const isRaid = !!variantById(record.variantId).raid;
