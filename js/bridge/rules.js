@@ -55,7 +55,7 @@ export const BRIDGE = {
   ROCK_STAGGER: 0.25,
   ROCK_BASE: [1.5, 3],
   ROCK_PER_ZONE: [0.5, 0.9],
-  ROCK_CELLS: [5, 6],        // 바위 하나의 칸 수 (이 사이에서 고른다)
+  ROCK_CELLS: [3, 4],        // 바위 하나의 칸 수 (이 사이에서 고른다)
   ROCK_MAX_WIDTH: 3,
   ROCK_MAX_HEIGHT: 3,
 };
