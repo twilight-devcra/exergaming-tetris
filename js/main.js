@@ -8,6 +8,7 @@ import { LEVELS, levelById } from './bridge/levels.js';
 import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { TowerSession } from './bridge/net.js';
+import { qrSvg } from './qr.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
   GRADE_BANDS, bandOf, gradeLabel, loadSettings, saveSettings, saveGame, updateGame, loadGames, clearGames,
@@ -60,10 +61,15 @@ const App = {
   raid: null,            // 레이드 연결 (RaidSession)
   raidRound: null,       // 이 태블릿이 시작한 레이드 판 번호
   raidCode: '',          // 대기실에서 누르는 방 번호
+  invite: null,          // QR 코드로 들어온 방 { room } (로그인하면 바로 들어간다)
+  inviteBase: undefined, // 다른 기기가 열 이 페이지 주소 (localhost 로 열었으면 서버가 알려 준 이 PC 의 와이파이 주소). undefined = 아직 모름, null = 없음
+  inviteLoading: false,
+  inviteShown: '',       // 지금 그려 둔 QR 코드의 주소
   raidTickAt: performance.now(),
   lobbyTimer: 0,
 
   init() {
+    this.readInvite();
     this.settings.theme = applyTheme(this.settings.theme);
     this.bindTitle();
     this.bindLogin();
@@ -378,6 +384,12 @@ const App = {
   openLobby() {
     if (this.raid?.isHost) this.raid.toLobby();
     this.raidCode = '';
+    if (this.invite && !this.raid) {
+      // QR 코드로 왔다: 그 방에 바로 들어간다 (한 번만)
+      this.raidCode = this.invite.room;
+      this.invite = null;
+      this.newRaid().joinRoom(this.raidCode);
+    }
     this.show('lobby');
     this.renderLobby();
   },
@@ -399,6 +411,7 @@ const App = {
     $('#btn-lobby-back').textContent = inRoom || raid?.status === 'connecting' ? '방 나가기' : '나가기';
     if (!inRoom) return;
     $('#room-code').textContent = raid.offline ? '연습' : raid.room;
+    this.renderInvite();
     $('#room-link').textContent = raid.offline ? '연결 없이 이 태블릿 혼자 (시뮬레이션 팀원을 넣을 수 있어요)'
       : !raid.connected ? '다시 연결하는 중…'
         : `${raid.isHost ? '내가 방장' : '방장이 출발을 눌러요'}${raid.rtt !== null ? `  ·  핑 ${raid.rtt}ms` : ''}`;
@@ -435,6 +448,69 @@ const App = {
     $('#btn-diff-down').disabled = running || level <= DIFFICULTY_MIN;
     $('#btn-diff-up').disabled = running || level >= DIFFICULTY_MAX;
     $('#room-wait').textContent = running ? '레이드가 진행 중이에요. 곧 합류해요!' : '방장이 출발하면 다 같이 시작해요.';
+  },
+
+  // ---------- 방 초대 (QR 코드) ----------
+  // 주소창의 ?room=1234&mode=cb: QR 코드로 들어왔다. 모드를 맞추고, 로그인하면 그 방에 들어간다
+  readInvite() {
+    const params = new URLSearchParams(location.search);
+    const room = params.get('room');
+    if (!/^\d{4}$/.test(room || '')) return;
+    this.invite = { room };
+    const mode = params.get('mode');
+    if (mode && VARIANTS.some((variant) => variant.id === mode)) {
+      this.settings.variantId = mode;
+      saveSettings(this.settings);
+    }
+    // 다시 읽어도 또 들어가지 않게 주소에서 뺀다 (relay= 같은 다른 값은 둔다)
+    params.delete('room');
+    params.delete('mode');
+    history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
+  },
+
+  // 다른 기기가 열 주소. localhost 로 열었으면 서버(/lan)에 이 PC 의 와이파이 주소를 묻는다 (IP 가 바뀌어도 따라간다)
+  async loadInviteBase() {
+    const local = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+    let base = `${location.origin}${location.pathname}`;
+    if (local) {
+      try {
+        const lan = await (await fetch('/lan', { cache: 'no-store' })).json();
+        if (lan.addresses?.length) base = `${location.protocol}//${lan.addresses[0]}:${lan.port}${location.pathname}`;
+        else base = null; // 와이파이 주소가 없다: 다른 기기가 들어올 수 없다
+      } catch {
+        base = null;
+      }
+    }
+    this.inviteBase = base;
+    this.renderLobby();
+  },
+
+  renderInvite() {
+    const raid = this.raid;
+    const box = $('#room-invite');
+    if (!raid || raid.offline || !raid.room) {
+      box.classList.add('hidden');
+      return;
+    }
+    if (this.inviteBase === undefined && !this.inviteLoading) {
+      this.inviteLoading = true;
+      this.loadInviteBase().finally(() => { this.inviteLoading = false; });
+    }
+    if (!this.inviteBase) {
+      box.classList.add('hidden');
+      return;
+    }
+    const params = new URLSearchParams();
+    params.set('room', raid.room);
+    params.set('mode', this.settings.variantId);
+    const relay = this.settings.raidRelay || new URLSearchParams(location.search).get('relay');
+    if (relay) params.set('relay', relay);
+    const url = `${this.inviteBase}?${params}`;
+    box.classList.remove('hidden');
+    if (url === this.inviteShown) return;
+    this.inviteShown = url;
+    $('#room-qr').innerHTML = qrSvg(url);
+    $('#room-url').textContent = url;
   },
 
   // 레이드 연결을 돌린다 (매 프레임, 화면이 가려지면 타이머로)
