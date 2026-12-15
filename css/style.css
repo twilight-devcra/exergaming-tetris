@@ -222,42 +222,30 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .level-option .level-stars .off { color: inherit; opacity: 0.25; }
 .level-option .level-best { font-family: var(--body-font); font-size: 12.5px; opacity: 0.75; }
 
-/* 화면 터치 버튼 (휴대폰·태블릿). 보이는 동안 캔버스가 그만큼 작아진다: 세로는 아래 띠, 가로는 양옆 */
-:root { --tp-h: clamp(170px, 32vh, 260px); --tp-w: clamp(150px, 21vw, 240px); }
-body.touch-on canvas#game { inset: auto; top: 0; left: 0; width: 100%; height: calc(100% - var(--tp-h)); }
+/* 화면 터치 버튼 (휴대폰·태블릿): 게임 위에 반투명하게 겹친다. 누르기 쉬운 만큼만 크게 (손가락 약 1cm) */
+:root { --tp: clamp(50px, 12vmin, 68px); --tp-gap: 10px; --tp-edge: 12px; }
 .touch-pad { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
 .touch-pad.hidden { display: none; }
-.tp-group { position: absolute; display: grid; gap: 8px; padding: 10px; pointer-events: auto; box-sizing: border-box; }
-.tp-btn { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
-  margin: 0; padding: 0; min-width: 0; min-height: 0; clip-path: none !important; border-radius: 18px; border: 2px solid var(--edge);
-  background: var(--panel); background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--text); font-size: 28px; font-weight: 700;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
-.tp-btn small { font-size: 11px; font-weight: 400; color: var(--quiet); margin-top: 2px; }
-.tp-btn.down { background: var(--accent); border-color: var(--accent); color: var(--bg); }
-.tp-btn.down small { color: var(--bg); }
-.tp-auto { font-size: 15px; }
-.tp-auto.on { border-color: var(--good); color: var(--good); }
-.tp-hold { font-size: 17px; }
-.tp-pause { font-size: 18px; }
-.tp-rpm { text-align: center; font-family: var(--hud-font); font-size: 13px; color: var(--quiet); align-self: center; }
-.tp-rpm span { font-size: 18px; color: var(--text); font-weight: 700; }
-.touch-pad.tower-pad .tp-drop, .touch-pad.tower-pad .tp-hold { display: none; }
-/* 세로: 아래 띠 = 이동 | 페달 | 돌리기 */
-.tp-move { left: 0; bottom: 0; width: 37%; height: var(--tp-h); grid-template: "soft soft" 1fr "left right" 1.6fr / 1fr 1fr; }
-.tp-left { grid-area: left; } .tp-right { grid-area: right; } .tp-soft { grid-area: soft; }
-.touch-pad.tower-pad .tp-move { grid-template: "left right" 1fr / 1fr 1fr; }
-.tp-pedal { left: 37%; bottom: 0; width: 26%; height: var(--tp-h); grid-template-rows: 2fr 1fr auto; }
-.tp-act { right: 0; bottom: 0; width: 37%; height: var(--tp-h); grid-template: "pause hold" 0.8fr "hard hard" 0.8fr "ccw cw" 1.6fr / 1fr 1fr; }
-.tp-pause { grid-area: pause; } .tp-hold { grid-area: hold; } .tp-ccw { grid-area: ccw; } .tp-cw { grid-area: cw; } .tp-hard { grid-area: hard; }
-.touch-pad.tower-pad .tp-act { grid-template: "pause pause" 1fr "ccw cw" 1.6fr / 1fr 1fr; }
-/* 가로: 왼쪽 = 페달 위, 이동 아래 / 오른쪽 = 멈춤·보관 위, 돌리기 아래 (엄지가 닿는 곳) */
-@media (orientation: landscape) {
-  body.touch-on canvas#game { left: var(--tp-w); width: calc(100% - 2 * var(--tp-w)); height: 100%; }
-  .tp-move { top: auto; bottom: 0; left: 0; width: var(--tp-w); height: 55%; }
-  .tp-pedal { top: 0; bottom: auto; left: 0; width: var(--tp-w); height: 45%; grid-template-rows: 2fr 1fr auto; }
-  .tp-act { top: 0; bottom: 0; right: 0; width: var(--tp-w); height: 100%; grid-template: "pause hold" 0.7fr "hard hard" 0.9fr "ccw ccw" 1.3fr "cw cw" 1.3fr / 1fr 1fr; }
-  .touch-pad.tower-pad .tp-act { grid-template: "pause pause" 0.7fr "ccw ccw" 1.3fr "cw cw" 1.3fr / 1fr 1fr; }
-}
+.tp-btn { position: absolute; pointer-events: auto; width: var(--tp); height: var(--tp); box-sizing: border-box;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  margin: 0; padding: 0; min-width: 0; min-height: 0; clip-path: none !important; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.45); background: rgba(20,26,34,0.28); color: rgba(255,255,255,0.85);
+  font-size: calc(var(--tp) * 0.42); font-weight: 700; line-height: 1; opacity: 0.6;
+  display: flex; align-items: center; justify-content: center; }
+.tp-btn.down { opacity: 0.95; background: rgba(255,255,255,0.35); }
+.tp-left { left: calc(var(--tp-edge) + env(safe-area-inset-left)); bottom: calc(var(--tp-edge) + env(safe-area-inset-bottom)); }
+.tp-right { left: calc(var(--tp-edge) + env(safe-area-inset-left) + var(--tp) + var(--tp-gap)); bottom: calc(var(--tp-edge) + env(safe-area-inset-bottom)); }
+.tp-cw { right: calc(var(--tp-edge) + env(safe-area-inset-right)); bottom: calc(var(--tp-edge) + env(safe-area-inset-bottom)); }
+.tp-hard { right: calc(var(--tp-edge) + env(safe-area-inset-right)); bottom: calc(var(--tp-edge) + env(safe-area-inset-bottom) + var(--tp) + var(--tp-gap)); }
+.touch-pad.tower-pad .tp-drop { display: none; }
+.tp-auto { left: calc(var(--tp-edge) + env(safe-area-inset-left)); top: calc(8px + env(safe-area-inset-top)); width: auto; height: 36px; padding: 0 12px;
+  border-radius: 18px; font-size: 14px; }
+.tp-auto.on { border-color: rgba(184,255,61,0.8); color: #d8ff8a; }
+.rotate-hint { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+  background: var(--bg); color: var(--text); font-size: 20px; }
+.rotate-hint.hidden { display: none; }
+.rotate-phone { width: 46px; height: 80px; border: 4px solid currentColor; border-radius: 10px; animation: rotate-phone 2s ease-in-out infinite; }
+@keyframes rotate-phone { 0%, 20% { transform: rotate(0); } 50%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 .touch-setting { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .touch-setting .sim-presets { max-width: 360px; }
 

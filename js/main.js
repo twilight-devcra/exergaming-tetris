@@ -131,17 +131,6 @@ const App = {
       });
       for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, up);
     }
-    // 밟기: 누를 때마다 반 바퀴 (A / D 를 번갈아 누른 것과 같다). 자동 페달은 끈다
-    const pedalButton = $('#tp-pedal');
-    let foot = 'KeyA';
-    pedalButton.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      pedalButton.classList.add('down');
-      if (this.pedalInput.pedal.autoRpm > 0) this.setAutoRpm(0);
-      foot = foot === 'KeyA' ? 'KeyD' : 'KeyA';
-      this.pedalInput.pedal.press(foot);
-    });
-    for (const name of ['pointerup', 'pointercancel', 'pointerleave']) pedalButton.addEventListener(name, () => pedalButton.classList.remove('down'));
     // 자동: 끔 → 목표의 70% → 100% → 130%
     $('#tp-auto').addEventListener('pointerdown', (event) => {
       event.preventDefault();
@@ -159,30 +148,36 @@ const App = {
     window.addEventListener('resize', () => this.updateTouch());
   },
 
-  // 판 중(카운트다운, 하는 중)에만 보인다. 보이는 동안 캔버스가 버튼 자리만큼 작아진다
+  // 판 중(카운트다운, 하는 중)에만 게임 위에 겹쳐 보인다. 휴대폰을 세워 들면 가로로 돌려 달라고 한다
   updateTouch() {
-    const show = this.touchWanted() && ['countdown', 'playing'].includes(this.state);
+    const touch = this.touchWanted();
+    const inGame = ['intro', 'countdown', 'playing'].includes(this.state);
+    const rotate = touch && inGame && this.needsLandscape();
+    const show = touch && ['countdown', 'playing'].includes(this.state) && !rotate;
     const pad = $('#touch-pad');
-    pad.classList.toggle('tower-pad', this.isTrainMode()); // 마법사의 탑에는 내리기와 보관이 없다 (페달로만 빨리)
-    // PC 페달 시뮬레이터 창은 터치 버튼을 쓰는 기기에서는 감춘다 (터치 버튼의 밟기·자동이 대신한다)
-    $('#simulator').classList.toggle('hidden', !this.settings.showSimulator || this.touchWanted());
-    if (pad.classList.contains('hidden') === !show && document.body.classList.contains('touch-on') === show) return;
+    pad.classList.toggle('tower-pad', this.isTrainMode()); // 마법사의 탑에는 내리기가 없다 (페달로만 빨리)
+    $('#rotate-hint').classList.toggle('hidden', !rotate);
+    // PC 페달 시뮬레이터 창은 터치 버튼을 쓰는 기기에서는 감춘다 (자동 버튼이 대신한다)
+    $('#simulator').classList.toggle('hidden', !this.settings.showSimulator || touch);
+    if (pad.classList.contains('hidden') === !show) return;
     pad.classList.toggle('hidden', !show);
-    document.body.classList.toggle('touch-on', show);
     if (!show) {
       for (const button of pad.querySelectorAll('.down')) button.classList.remove('down');
       this.controls.touchHeld.clear();
     }
-    this.renderer.resize();
   },
 
-  updateTouchPanel(rpm) {
-    if (!document.body.classList.contains('touch-on')) return;
-    $('#tp-rpm').textContent = Math.round(rpm);
+  // 휴대폰(짧은 쪽 600px 미만)을 세로로 들었다
+  needsLandscape() {
+    return window.innerHeight > window.innerWidth && Math.min(window.innerWidth, window.innerHeight) < 600;
+  },
+
+  updateTouchPanel() {
+    if ($('#touch-pad').classList.contains('hidden')) return;
     const target = this.simulatorTarget();
     const auto = this.pedalInput.pedal.autoRpm;
     const preset = AUTO_PRESETS.find((ratio) => ratio > 0 && Math.round(ratio * target) === auto);
-    const label = auto <= 0 ? '자동 끔' : preset ? `자동 ${Math.round(preset * 100)}%` : `자동 ${auto}`;
+    const label = auto <= 0 ? '페달 자동 끔' : preset ? `페달 자동 ${Math.round(preset * 100)}%` : `페달 자동 ${auto}`;
     const button = $('#tp-auto');
     if (button.textContent !== label) button.textContent = label;
     button.classList.toggle('on', auto > 0);
@@ -983,10 +978,17 @@ const App = {
     const skip = actions.confirm || this.tapped;
     this.tapped = false;
     this.updateSimulatorPanel(rpm);
-    this.updateTouchPanel(rpm);
+    this.updateTouchPanel();
     this.tickRaid();
+    // 휴대폰을 세워 들었다: 가로로 돌릴 때까지 기다린다 (여럿이 하는 판은 연결만 돌린다)
+    const waitTurn = !$('#rotate-hint').classList.contains('hidden');
 
-    if (this.state === 'intro') {
+    if (waitTurn && ['intro', 'countdown', 'playing'].includes(this.state)) {
+      if (this.state === 'playing' && this.game.variant.idle) {
+        this.game.variant.idle();
+        if (this.game.over) this.finishGame();
+      }
+    } else if (this.state === 'intro') {
       this.sceneTime += deltaSeconds;
       if (this.sceneTime >= this.game.variant.introSeconds() || (skip && this.sceneTime > 0.3)) this.show('countdown');
     } else if (this.state === 'finish') {

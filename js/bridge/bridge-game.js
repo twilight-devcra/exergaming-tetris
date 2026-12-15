@@ -233,6 +233,10 @@ export class BridgeGame {
   }
 
   // ---------- 화면 (js/bridge/bridge-draw.js) ----------
+  // 시작 소개 화면 (탑, 팀, 규칙, 방해). 그 뒤 카운트다운은 숫자만
+  introSeconds() { return this.view.introSeconds(); }
+  drawIntro(painter, screen, t) { this.view.drawIntro(painter, screen, t); }
+  get quietCountdown() { return true; }
   drawScene(painter, screen, overlay, deltaSeconds) { this.view.draw(painter, screen, overlay, deltaSeconds); }
   finishSeconds() { return this.overReason === 'arrived' ? 7.5 : 4; }
   drawFinish(painter, screen, t) { this.view.drawFinish(painter, screen, t); }

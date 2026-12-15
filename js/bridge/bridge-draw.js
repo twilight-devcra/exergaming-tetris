@@ -1007,6 +1007,147 @@ export class BridgeView {
   }
 
   // 끝 장면: 친구가 떨어지고, 걸은 거리
+  // ---------- 시작 소개 (main 이 카운트다운 전에 보여 준다. t = 시작부터 초, 누르면 건너뛴다) ----------
+  // 오를 탑, 함께 오르는 팀, 규칙 세 가지, 이 탑에서 마법사가 쓰는 방해. 뒤에는 흐리게 깐 판
+  drawIntro(painter, screen, t) {
+    const game = this.game;
+    const context = painter.context;
+    this.draw(painter, screen, null, 0);
+    context.fillStyle = withAlpha(THEME.scrim, 0.82 * easeOut(t / 0.3));
+    context.fillRect(screen.x, screen.y, screen.width, screen.height);
+    const u = Math.max(12, Math.min(screen.width / 30, screen.height / 17, 30)); // 큰 화면에서도 가운데 한 장 크기로
+    const savedUnit = painter.unit;
+    painter.unit = u;
+    const width = Math.min(screen.width - u * 2, u * 26);
+    const left = screen.x + (screen.width - width) / 2;
+    let y = screen.y + Math.max(u * 0.6, (screen.height - u * 15.4) / 2);
+    const appear = (at, dx = 0) => {
+      const p = easeOut((t - at) / 0.35);
+      context.globalAlpha = p;
+      return (1 - p) * dx;
+    };
+    // 머리: 탑 이름과 높이, 목표 한 줄
+    const level = game.level;
+    let slide = appear(0, -u * 2);
+    painter.label('마법사의 탑 · 협동', left + slide, y + u * 0.5, { color: THEME.accent, size: 0.5 });
+    painter.text(level ? level.name : '끝없는 탑', left + slide, y + u * 1.85, { size: 1.25, display: true });
+    painter.label(level ? `꼭대기까지 ${level.distance} m` : '꼭대기가 없어요 · 얼마나 높이?', left + width, y + u * 1.75, { align: 'right', size: 0.5, color: THEME.text });
+    painter.text('물이 차오르기 전에, 다 같이 계단을 쌓아 마법사의 성으로!', left + slide, y + u * 2.85, { size: 0.55, color: THEME.quiet });
+    y += u * 3.6;
+    // 팀: 색깔 옷을 입은 친구들이 차례로 나온다
+    const players = game.players;
+    const step = Math.min(u * 3.2, width / Math.max(1, players.length));
+    players.forEach((player, index) => {
+      const at = 0.4 + index * 0.15;
+      if (t < at) return;
+      const hop = appear(at, 0);
+      const x = left + step * (index + 0.5);
+      drawClimber(context, { x, y: y + u * 1.9 + hop, u: u * 1.5, color: player.color, time: t, mood: 'stand', me: index === game.meIndex, phase: index * 1.7 });
+      const name = index === game.meIndex ? '나' : player.bot ? `${index + 1} · 봇` : player.name || `${index + 1}`;
+      painter.text(name, x, y + u * 2.75, { size: 0.42, weight: 700, align: 'center', color: index === game.meIndex ? player.color : THEME.text });
+    });
+    context.globalAlpha = 1;
+    y += u * 3.5;
+    // 규칙 세 가지: 그림 + 한 줄
+    const rules = [
+      { draw: (x, cy) => this.iconPedal(context, x, cy, u, t), text: '페달을 밟는 만큼 블록이 빨리 떨어져요' },
+      { draw: (x, cy) => this.iconStep(context, x, cy, u, t), text: '줄을 꽉 채우면 계단이 한 칸 생겨요' },
+      { draw: (x, cy) => this.iconWipe(context, x, cy, u, t), text: '내 구역이 꼭대기까지 차면 통째로 비워져요' },
+    ];
+    rules.forEach((rule, index) => {
+      const at = 0.9 + index * 0.45;
+      if (t < at) return;
+      slide = appear(at, u * 2);
+      const cy = y + index * u * 1.75 + u * 0.7;
+      rule.draw(left + u * 0.9 + slide, cy);
+      painter.text(rule.text, left + u * 2.3 + slide, cy + u * 0.22, { size: 0.62, weight: 700 });
+    });
+    context.globalAlpha = 1;
+    y += u * 5.4;
+    // 마법사의 방해 (이 탑에서 쓰는 것)
+    const kinds = game.settings.bridgeHazards === false ? [] : level?.hazards || BRIDGE.HAZARD_KINDS;
+    if (t > 2.4) {
+      slide = appear(2.4, u * 2);
+      painter.label('마법사의 방해', left + slide, y + u * 0.35, { size: 0.42 });
+      let x = left + u * 4.2 + slide;
+      if (!kinds.length) painter.text('없음 (연습)', x, y + u * 0.4, { size: 0.5, color: THEME.quiet });
+      for (const kind of kinds) {
+        const label = HAZARD_WORDS[kind].title;
+        context.font = `700 ${Math.round(u * 0.5)}px sans-serif`;
+        const chip = context.measureText(label).width + u * 1.0;
+        painter.roundRect(x, y - u * 0.2, chip, u * 0.85, u * 0.42, withAlpha(THEME.danger, 0.18), withAlpha(THEME.danger, 0.7), 1.5);
+        painter.text(label, x + chip / 2, y + u * 0.4, { size: 0.5, weight: 700, align: 'center' });
+        x += chip + u * 0.4;
+      }
+      context.globalAlpha = 1;
+    }
+    y += u * 1.4;
+    painter.bar({ x: left, y, width, height: 3 }, t / this.introSeconds(), THEME.accent);
+    painter.label(matchMedia('(pointer: coarse)').matches ? '누르면 건너뛰기' : 'Enter · 건너뛰기', left + width, y + u * 0.7, { align: 'right', size: 0.38 });
+    painter.unit = savedUnit;
+  }
+
+  introSeconds() { return 7; }
+
+  // 페달: 체인링 + 돌아가는 크랭크
+  iconPedal(context, x, y, u, t) {
+    const r = u * 0.42;
+    context.save();
+    context.strokeStyle = THEME.accent;
+    context.lineWidth = Math.max(2, u * 0.09);
+    context.beginPath();
+    context.arc(x, y, r, 0, Math.PI * 2);
+    context.stroke();
+    const angle = t * 5;
+    const px = x + Math.cos(angle) * r * 1.25;
+    const py = y + Math.sin(angle) * r * 1.25;
+    context.lineCap = 'round';
+    context.lineWidth = Math.max(2, u * 0.13);
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(px, py);
+    context.stroke();
+    context.fillStyle = THEME.text;
+    context.fillRect(px - u * 0.25, py - u * 0.07, u * 0.5, u * 0.14);
+    context.restore();
+  }
+
+  // 줄 → 계단: 꽉 찬 줄 하나가 깜빡이고, 옆에 계단 한 칸
+  iconStep(context, x, y, u, t) {
+    const cell = u * 0.24;
+    const blink = 0.55 + 0.45 * Math.sin(t * 6);
+    context.save();
+    context.fillStyle = withAlpha(THEME.good, blink);
+    for (let i = 0; i < 4; i++) context.fillRect(x - u * 0.75 + i * cell, y - cell / 2, cell - 1.5, cell - 1.5);
+    context.fillStyle = THEME.text;
+    context.beginPath();
+    context.moveTo(x + u * 0.3, y + u * 0.35);
+    context.lineTo(x + u * 0.3, y);
+    context.lineTo(x + u * 0.6, y);
+    context.lineTo(x + u * 0.6, y - u * 0.35);
+    context.lineTo(x + u * 0.9, y - u * 0.35);
+    context.lineTo(x + u * 0.9, y + u * 0.35);
+    context.closePath();
+    context.fill();
+    context.restore();
+  }
+
+  // 구역 비움: 내 구역 테두리가 빨갛게 번쩍
+  iconWipe(context, x, y, u, t) {
+    const flash = (t * 1.2) % 1 < 0.5;
+    context.save();
+    context.strokeStyle = flash ? THEME.danger : THEME.quiet;
+    context.lineWidth = Math.max(2, u * 0.08);
+    context.setLineDash([u * 0.12, u * 0.1]);
+    context.strokeRect(x - u * 0.35, y - u * 0.5, u * 0.7, u * 1.0);
+    context.setLineDash([]);
+    if (!flash) {
+      context.fillStyle = withAlpha(THEME.text, 0.7);
+      context.fillRect(x - u * 0.28, y - u * 0.43, u * 0.56, u * 0.86);
+    }
+    context.restore();
+  }
+
   drawFinish(painter, screen, t) {
     if (this.game.overReason === 'arrived') {
       this.drawVictory(painter, screen, t);
