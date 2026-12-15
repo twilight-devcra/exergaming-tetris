@@ -224,7 +224,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .level-option .level-best { font-family: var(--body-font); font-size: 12.5px; opacity: 0.75; }
 
 /* 화면 터치 버튼 (휴대폰·태블릿): 게임 위에 반투명하게 겹친다. 누르기 쉬운 만큼만 크게 (손가락 약 1cm) */
-:root { --tp: clamp(50px, 12vmin, 68px); --tp-gap: 10px; --tp-edge: 12px; }
+:root { --tp: clamp(60px, 15vmin, 84px); --tp-gap: 10px; --tp-edge: 12px; }
 .touch-pad { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
 .touch-pad.hidden { display: none; }
 .tp-btn { position: absolute; pointer-events: auto; width: var(--tp); height: var(--tp); box-sizing: border-box;
