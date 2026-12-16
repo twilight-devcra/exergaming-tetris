@@ -26,7 +26,7 @@
 // 모두 끊긴 방에서는 빼지 않는다: 와이파이가 다 같이 끊겼다 돌아와도 같은 방에 다시 들어간다.
 // 서버 난이도 값과 관리 열쇠는 DATA_DIR (RELAY_DATA, 기본 저장소의 .relay/, git 이 무시한다) 에 둔다:
 //   tuning.json   { values, savedAt }. 중계는 값의 뜻을 모른다 (모드: { 'KEY' | 'KEY.i': 수 }) — 범위는 태블릿이 맞춘다
-//   admin-key.txt 관리 열쇠 (ADMIN_KEY 가 없으면 처음 쓸 때 만든다)
+//   admin-key.txt 관리 열쇠 (ADMIN_KEY 가 없으면 시작할 때 만든다). 고치면 다시 띄우지 않아도 다음 관리 메시지부터 새 열쇠
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -135,6 +135,7 @@ class Socket {
 // ---------- 서버 난이도 값과 관리 열쇠 ----------
 let tuning = null; // { values, savedAt } (처음 쓸 때 파일에서 읽는다)
 let key = null;
+let keyStamp = null; // 마지막으로 읽은 열쇠 파일의 고친 시각·크기
 
 function readTuning() {
   if (tuning) return tuning;
@@ -170,18 +171,28 @@ function cleanTuningValues(values) {
   return clean;
 }
 
-// 관리 열쇠: ADMIN_KEY, 없으면 DATA_DIR/admin-key.txt (없으면 만든다)
+// 관리 열쇠: ADMIN_KEY, 없으면 DATA_DIR/admin-key.txt. 부를 때마다 파일이 바뀌었는지 보고 (고친 시각·크기) 바뀌었으면 다시 읽는다.
+// 파일이 비었거나 없으면 지금 열쇠를 그대로 쓴다 (편집기가 저장하는 사이 잠깐 그럴 수 있다). 열쇠가 아직 없을 때만 새로 만든다
 function adminKey() {
-  if (key) return key;
-  if (process.env.ADMIN_KEY) return (key = process.env.ADMIN_KEY);
+  if (process.env.ADMIN_KEY) return process.env.ADMIN_KEY;
   const file = path.join(DATA_DIR, 'admin-key.txt');
-  try {
-    key = fs.readFileSync(file, 'utf8').trim();
-  } catch { /* 처음 */ }
+  let stat = null;
+  try { stat = fs.statSync(file); } catch { /* 없음 */ }
+  const stamp = stat && `${stat.mtimeMs}:${stat.size}`;
+  if (stamp && stamp !== keyStamp) {
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8').trim(); } catch { /* 저장하는 중 */ }
+    if (text) {
+      if (key && text !== key) console.log(`${new Date().toISOString()} 관리 열쇠가 바뀌었다 (${file})`);
+      key = text;
+      keyStamp = stamp;
+    }
+  }
   if (!key) {
     key = crypto.randomBytes(12).toString('base64url');
     fs.mkdirSync(DATA_DIR, { recursive: true });
     fs.writeFileSync(file, key + '\n');
+    try { const made = fs.statSync(file); keyStamp = `${made.mtimeMs}:${made.size}`; } catch { /* 다음에 다시 읽는다 */ }
   }
   return key;
 }
