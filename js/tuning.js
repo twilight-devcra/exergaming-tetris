@@ -2,7 +2,7 @@
 // values = { tower: { 'KEY' | 'KEY.i': 값 } } (모드마다 기본값과 다른 것만). 마지막으로 받은 것을 이 기기에 두어
 // 연결 없이 하는 혼자 연습도 같은 값을 쓴다. 판 중에 바뀌어도 그 판은 그대로: 판을 시작할 때 값을 정한다.
 // 모드마다 바꿀 수 있는 값의 목록(스키마)은 그 모드가 갖는다 (js/bridge/rules.js TOWER_TUNING).
-// 스키마 한 줄: { key, index?, label, min, max, step } 또는 묶음 제목 { group }. index = 배열 값의 몇 번째
+// 스키마 한 줄: { key, index?, label, unit?, note?, min, max, step } 또는 묶음 제목 { group }. index = 배열 값의 몇 번째
 
 const STORE_KEY = 'pedalblocks.serverTuning';
 
