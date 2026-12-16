@@ -100,7 +100,6 @@
 <script type="module">
   import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning, walkSpeed } from './js/bridge/rules.js';
   import { tuningId, fieldDefault } from './js/tuning.js';
-  import { LEVELS } from './js/bridge/levels.js';
   import { relayUrlFor } from './js/raid/session.js';
 
   const KEY_STORE = 'pedalblocks.adminKey';
@@ -361,10 +360,8 @@
     const get = (key, index) => valueOf(mode, { tower: values }, { key, index });
     const team = get('WALK_SPEED');
     const solo = team * walkSpeed(1) / walkSpeed(2); // 혼자는 보드 폭(10칸) 만큼 느리다
-    const shift = get('TOWER_START_SHIFT');
-    const starts = LEVELS.map((level) => Math.max(1, level.start + shift));
     return `물 속도: 팀 분당 <b>${(team * 60).toFixed(1)}</b>계단, 혼자 분당 <b>${(solo * 60).toFixed(1)}</b>계단 (최고 분당 ${(get('MAX_SPEED') * 60).toFixed(1)}계단)`
-      + ` · 시작할 때 물까지: 끝없는 탑 <b>${get('START_PLANKS')}</b>계단 (계단을 못 쌓으면 ${Math.round(get('START_PLANKS') / team)}초 뒤에 닿아요), 탑 ${Math.min(...starts)}~${Math.max(...starts)}계단`;
+      + ` · 시작할 때 물까지 <b>${get('START_PLANKS')}</b>계단 (계단을 못 쌓으면 팀은 ${Math.round(get('START_PLANKS') / team)}초, 혼자는 ${Math.round(get('START_PLANKS') / solo)}초 뒤에 닿아요)`;
   }
 
   connect();

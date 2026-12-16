@@ -19,8 +19,7 @@ export const BRIDGE = {
   LOCK_DELAY: 0.5,
   MAX_LOCK_RESETS: 15,
   // 다리: 처음 판자, 지운 줄 수마다 판자 (여러 줄을 한 번에 지우면 더 많이)
-  START_PLANKS: 8,
-  TOWER_START_SHIFT: 0,     // 탑(레벨)의 처음 물 깊이(levels.js start)에 더한다 (서버 난이도 값)
+  START_PLANKS: 5,          // 처음에 물이 팀보다 몇 계단 아래인가 (모든 탑과 끝없는 탑이 같다)
   PLANKS_FOR_LINES: [0, 1, 3, 5, 8],
   // 걷는 속도 (판자/초): 내내 같다 (빨라지면 판 길이가 정해져 버린다). 끝에 닿으면 EDGE_GRACE 초 버틴다
   // 페달 낙하로는 한 사람이 분에 블록 15개쯤이 끝이라 팀은 분에 9줄쯤 (0.15/초)이 끝이다. 걷기는 그보다 느리다.
@@ -70,8 +69,7 @@ export const BRIDGE_DEFAULTS = structuredClone(BRIDGE);
 export const TOWER_TUNING = [
   { group: '물' },
   { key: 'WALK_SPEED', label: '물이 차오르는 속도', unit: '계단/초', note: '혼자 할 때는 보드가 넓어서 0.6배로 느려져요', min: 0.02, max: 0.3, step: 0.005 },
-  { key: 'START_PLANKS', label: '시작할 때 물까지 거리', unit: '계단', note: '끝없는 탑', min: 2, max: 40, step: 1 },
-  { key: 'TOWER_START_SHIFT', label: '시작할 때 물까지 거리 조정', unit: '계단', note: '탑마다 정해진 거리(12~14계단)에 더해요', min: -10, max: 20, step: 1 },
+  { key: 'START_PLANKS', label: '시작할 때 물까지 거리', unit: '계단', note: '모든 탑과 끝없는 탑', min: 1, max: 40, step: 1 },
   { key: 'LEAD_FREE', label: '물이 빨라지기 시작하는 거리', unit: '계단', note: '팀이 물보다 이만큼 넘게 앞서면 물이 빨라져요', min: 3, max: 60, step: 1 },
   { key: 'LEAD_GAIN', label: '더 앞선 1계단마다 빨라지는 정도', unit: '계단/초', min: 0, max: 0.05, step: 0.001 },
   { key: 'MAX_SPEED', label: '물 최고 속도', unit: '계단/초', min: 0.05, max: 0.6, step: 0.01 },
@@ -110,8 +108,6 @@ export const TOWER_TUNING = [
 export const cleanTowerTuning = (values) => cleanValues(TOWER_TUNING, BRIDGE_DEFAULTS, values);
 // BRIDGE 를 기본값 + values 로 맞춘다 (태블릿 하나에 판 하나라 전역으로 둔다). 판을 시작할 때, 보드를 만들기 전에 부른다
 export const applyTowerTuning = (values) => applyValues(BRIDGE, TOWER_TUNING, BRIDGE_DEFAULTS, values);
-// 처음 물 깊이 (팀보다 몇 계단 아래): 탑은 그 탑의 값, 끝없이는 START_PLANKS
-export const waterStart = (level) => (level ? Math.max(1, level.start + BRIDGE.TOWER_START_SHIFT) : BRIDGE.START_PLANKS);
 
 // 바위 칸 (보드 칸에 적는 값). 사람 번호('0'~'5')와 겹치지 않는다
 export const ROCK = 'R';
