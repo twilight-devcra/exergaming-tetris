@@ -76,7 +76,6 @@ const App = {
   raid: null,            // 레이드 연결 (RaidSession)
   raidRound: null,       // 이 태블릿이 시작한 레이드 판 번호
   raidCode: '',          // 대기실에서 누르는 방 번호
-  invite: null,          // QR 코드로 들어온 방 { room } (로그인하면 바로 들어간다)
   inviteBase: undefined, // 다른 기기가 열 이 페이지 주소 (localhost 로 열었으면 서버가 알려 준 이 PC 의 와이파이 주소). undefined = 아직 모름, null = 없음
   inviteLoading: false,
   inviteShown: '',       // 지금 그려 둔 QR 코드의 주소
@@ -427,12 +426,6 @@ const App = {
   openLobby() {
     if (this.raid?.isHost) this.raid.toLobby();
     this.raidCode = '';
-    if (this.invite && !this.raid) {
-      // QR 코드로 왔다: 그 방에 바로 들어간다 (한 번만)
-      this.raidCode = this.invite.room;
-      this.invite = null;
-      this.newRaid().joinRoom(this.raidCode);
-    }
     this.show('lobby');
     this.renderLobby();
   },
@@ -494,19 +487,17 @@ const App = {
   },
 
   // ---------- 방 초대 (QR 코드) ----------
-  // 주소창의 ?room=1234&mode=cb: QR 코드로 들어왔다. 모드를 맞추고, 로그인하면 그 방에 들어간다
+  // 주소창의 ?mode=cb: QR 코드로 들어왔다. 모드를 맞춘다. 방 번호는 방 화면에서 직접 넣는다 (그래서 주소가 방마다 바뀌지 않는다)
   readInvite() {
     const params = new URLSearchParams(location.search);
-    const room = params.get('room');
-    if (!/^\d{4}$/.test(room || '')) return;
-    this.invite = { room };
     const mode = params.get('mode');
-    if (mode && VARIANTS.some((variant) => variant.id === mode)) {
+    if (!mode) return;
+    if (VARIANTS.some((variant) => variant.id === mode)) {
       this.settings.variantId = mode;
       saveSettings(this.settings);
     }
-    // 다시 읽어도 또 들어가지 않게 주소에서 뺀다 (relay= 같은 다른 값은 둔다)
-    params.delete('room');
+    // 나중에 설정에서 바꾼 모드를 다시 덮어쓰지 않게 주소에서 뺀다 (relay= 같은 다른 값은 둔다)
+    params.delete('room'); // 예전 QR 코드
     params.delete('mode');
     history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
   },
@@ -544,7 +535,6 @@ const App = {
       return;
     }
     const params = new URLSearchParams();
-    params.set('room', raid.room);
     params.set('mode', this.settings.variantId);
     const relay = this.settings.raidRelay || new URLSearchParams(location.search).get('relay');
     if (relay) params.set('relay', relay);
