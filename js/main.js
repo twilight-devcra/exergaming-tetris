@@ -83,6 +83,7 @@ const App = {
   raid: null,            // 레이드 연결 (RaidSession)
   raidRound: null,       // 이 태블릿이 시작한 레이드 판 번호
   raidCode: '',          // 대기실에서 누르는 방 번호
+  codeEntry: false,      // 방 번호 패드를 폈다 (아니면 열린 방 목록)
   inviteBase: undefined, // 다른 기기가 열 이 페이지 주소 (localhost 로 열었으면 서버가 알려 준 이 PC 의 와이파이 주소). undefined = 아직 모름, null = 없음
   inviteLoading: false,
   inviteShown: {},       // 화면마다 지금 그려 둔 QR 코드의 주소 { title, room }
@@ -401,6 +402,10 @@ const App = {
       this.renderLobby();
     };
     $('#btn-raid-join').onclick = () => { this.newRaid().joinRoom(this.raidCode); this.renderLobby(); };
+    $('#btn-code-toggle').onclick = () => {
+      this.codeEntry = !this.codeEntry;
+      this.renderLobby();
+    };
     $('#open-room-list').onclick = (event) => {
       const code = event.target.closest('[data-room]')?.dataset.room;
       if (!code) return;
@@ -467,6 +472,7 @@ const App = {
     if (this.raid?.isHost) this.raid.toLobby();
     this.editingName = false;
     this.raidCode = '';
+    this.codeEntry = false;
     this.show('lobby');
     this.renderLobby();
   },
@@ -493,7 +499,13 @@ const App = {
     error.textContent = raid?.status === 'connecting' ? '연결하는 중…' : raid?.status === 'error' ? RAID_ERRORS[raid.error] || '연결 오류' : '';
     error.style.color = raid?.status === 'connecting' ? 'var(--quiet)' : '';
     $('#btn-lobby-back').textContent = inRoom || raid?.status === 'connecting' ? '방 나가기' : '나가기';
-    this.renderRoomList(!inRoom && raid?.status !== 'connecting');
+    // 중계 주소가 없으면 목록을 못 받으니 번호 패드만 (들어가기를 누르면 중계가 없다고 알린다)
+    const relayKnown = !!relayUrlFor(this.settings.raidRelay);
+    const codeEntry = this.codeEntry || !relayKnown;
+    $('#code-entry').classList.toggle('hidden', !codeEntry);
+    $('#btn-code-toggle').classList.toggle('hidden', !relayKnown);
+    $('#btn-code-toggle').textContent = codeEntry ? '열린 방 보기' : '방 번호로 들어가기';
+    this.renderRoomList(!inRoom && raid?.status !== 'connecting' && !codeEntry);
     if (!inRoom) return;
     $('#room-code').textContent = raid.offline ? '연습' : raid.room;
     this.renderInvite();

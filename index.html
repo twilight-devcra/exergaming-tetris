@@ -74,10 +74,6 @@
         </form>
       </div>
       <div id="lobby-choose">
-        <div id="open-rooms" class="open-rooms hidden">
-          <h3>열린 방</h3>
-          <ul id="open-room-list" class="open-room-list"></ul>
-        </div>
         <div class="lobby-options">
           <div class="lobby-option">
             <h3>새 방</h3>
@@ -85,10 +81,18 @@
             <button id="btn-raid-offline" class="small ghost">혼자 연습 (연결 없이)</button>
           </div>
           <div class="lobby-option">
-            <h3>방 번호로 들어가기</h3>
-            <div id="raid-code" class="raid-code"></div>
-            <div id="code-pad" class="code-pad"></div>
-            <button id="btn-raid-join" disabled>들어가기</button>
+            <!-- 열린 방을 눌러 들어간다. 방 번호(판 중인 방에 들어갈 때)는 접어 두었다가 편다 -->
+            <div id="open-rooms" class="open-rooms">
+              <h3>열린 방</h3>
+              <ul id="open-room-list" class="open-room-list"></ul>
+            </div>
+            <div id="code-entry" class="code-entry hidden">
+              <h3>방 번호로 들어가기</h3>
+              <div id="raid-code" class="raid-code"></div>
+              <div id="code-pad" class="code-pad"></div>
+              <button id="btn-raid-join" disabled>들어가기</button>
+            </div>
+            <button id="btn-code-toggle" class="small ghost">방 번호로 들어가기</button>
           </div>
         </div>
       </div>
