@@ -445,6 +445,7 @@ if (require.main === module) {
   });
   attachRelay(server).listen(port, host, () => {
     console.log(`raid relay: ws://localhost:${port}`);
+    adminKey(); // 열쇠 파일을 지금 만들어 둔다 (관리 화면에 넣으려면 먼저 읽어야 한다)
     console.log(`관리 화면 (서버 난이도): 게임 주소/admin.html , 열쇠는 ${process.env.ADMIN_KEY ? 'ADMIN_KEY' : path.join(DATA_DIR, 'admin-key.txt')}`);
   });
 }
