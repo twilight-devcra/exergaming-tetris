@@ -28,7 +28,9 @@ export class Controls {
     this.arrTimer = 0;
     this.onRawKey = null; // (event) 게임 동작이 아닌 키 (페달 A/D, 시뮬레이터 등)
     window.addEventListener('keydown', (event) => {
-      const action = KEYBOARD[event.code];
+      // 글자 칸(이름, 중계 주소)에 쓰는 중: 스페이스, X, Z, C, Enter 가 게임 동작이 되면 쓸 수가 없다
+      const typing = event.target instanceof HTMLInputElement && event.target.type === 'text';
+      const action = typing ? null : KEYBOARD[event.code];
       if (action) {
         event.preventDefault();
         if (!event.repeat) this.keyEdges.add(action);

@@ -64,7 +64,15 @@
     <div class="card lobby-card">
       <span id="lobby-eyebrow" class="eyebrow">보스 레이드 · 협동</span>
       <h2>같이 탈 친구를 모아요</h2>
-      <p id="lobby-player" class="quiet"></p>
+      <div class="lobby-name">
+        <span id="lobby-player" class="quiet"></span>
+        <button id="btn-name-edit" class="small ghost">이름 바꾸기</button>
+        <form id="name-form" class="name-form hidden">
+          <input id="name-input" type="text" autocomplete="off" enterkeyhint="done" placeholder="이름">
+          <button type="submit" class="small primary">확인</button>
+          <button id="btn-name-cancel" type="button" class="small ghost">취소</button>
+        </form>
+      </div>
       <div id="lobby-choose">
         <div class="lobby-options">
           <div class="lobby-option">

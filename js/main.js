@@ -23,15 +23,21 @@ const SKIP_LOGIN = true;
 const DEFAULT_PLAYER = { grade: 5, classNo: 1, studentNo: 1 };
 
 // 이 창의 이름 (새로 고쳐도 그대로): 방에서 누가 누구인지 알아보게. 창마다 따로 (한 PC 의 여러 창으로 시험할 때도 다르게)
+// 직접 바꾼 이름은 이 기기에도 남겨서 (localStorage) 다음에 새 창을 열어도 그 이름으로 시작한다
+const NAME_KEY = 'pedal-block.deviceName';
+const NAME_MAX = 12;
 function deviceName() {
-  const key = 'pedal-block.deviceName';
-  let name = sessionStorage.getItem(key);
-  if (!name) {
-    name = `플레이어 ${10 + Math.floor(Math.random() * 90)}`;
-    sessionStorage.setItem(key, name);
-  }
+  let name = sessionStorage.getItem(NAME_KEY) || localStorage.getItem(NAME_KEY);
+  if (!name) name = `플레이어 ${10 + Math.floor(Math.random() * 90)}`;
+  sessionStorage.setItem(NAME_KEY, name);
   return name;
 }
+function saveDeviceName(name) {
+  sessionStorage.setItem(NAME_KEY, name);
+  localStorage.setItem(NAME_KEY, name);
+}
+// 이름은 다른 태블릿의 화면에도 HTML 로 들어간다
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const AUTO_PRESETS = [0, 0.7, 1, 1.3];
 const RAID_ERRORS = {
   'no-relay': '중계 서버 주소가 없어요. 설정에서 레이드 중계 주소를 넣거나, 혼자 연습을 해 보세요.',
@@ -397,6 +403,28 @@ const App = {
     $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
     $('#btn-raid-start').onclick = () => this.raid?.start();
     $('#btn-copy-url').onclick = () => this.copyInvite($('#room-url'), $('#btn-copy-url'));
+    // 이름 바꾸기 (방 안에서도: 방장에게 새 이름표가 간다)
+    const nameInput = $('#name-input');
+    nameInput.maxLength = NAME_MAX;
+    $('#btn-name-edit').onclick = () => {
+      this.editingName = true;
+      nameInput.value = this.player.name;
+      this.renderLobby();
+      nameInput.focus();
+      nameInput.select();
+    };
+    $('#name-form').onsubmit = (event) => {
+      event.preventDefault();
+      const name = nameInput.value.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+      if (name) {
+        this.player.name = name;
+        saveDeviceName(name);
+        this.raid?.setLabel(name);
+      }
+      this.editingName = false;
+      this.renderLobby();
+    };
+    $('#btn-name-cancel').onclick = () => { this.editingName = false; this.renderLobby(); };
     $('#btn-lobby-back').onclick = () => {
       if (this.raid?.status === 'in-room' || this.raid?.status === 'connecting') {
         this.leaveRaid(); // 방에서 나와 방 고르기로
@@ -429,6 +457,7 @@ const App = {
   // 대기실로 (결과 뒤 '다시 하기'면 같은 방, 방장은 팀을 대기실로 돌린다)
   openLobby() {
     if (this.raid?.isHost) this.raid.toLobby();
+    this.editingName = false;
     this.raidCode = '';
     this.show('lobby');
     this.renderLobby();
@@ -441,6 +470,8 @@ const App = {
     $('#lobby-eyebrow').textContent = tower ? '마법사의 탑 · 협동' : '보스 레이드 · 협동';
     $('#btn-raid-offline').textContent = tower ? '혼자 연습 (봇 팀원과, 연결 없이)' : '혼자 연습 (연결 없이)';
     $('#lobby-player').textContent = this.player ? this.playerText() : '';
+    $('#btn-name-edit').classList.toggle('hidden', !this.player?.name || this.editingName);
+    $('#name-form').classList.toggle('hidden', !this.editingName);
     $('#lobby-choose').classList.toggle('hidden', inRoom || raid?.status === 'connecting');
     $('#lobby-room').classList.toggle('hidden', !inRoom);
     $('#raid-code').textContent = this.raidCode.padEnd(4, '·');
@@ -461,7 +492,7 @@ const App = {
       const tags = [member.id === hostId ? '방장' : '', member.id === raid.me ? '나' : '', member.bot ? '시뮬레이션' : '',
         !member.bot && !member.connected ? '끊김' : ''].filter(Boolean).join(' · ');
       const classes = [member.id === raid.me ? 'me' : '', member.bot ? 'bot' : ''].join(' ');
-      return `<li class="${classes}">${member.label}<span>${tags}</span></li>`;
+      return `<li class="${classes}">${escapeHtml(member.label)}<span>${tags}</span></li>`;
     }).join('') : '<li class="bot">방장 태블릿의 소식을 기다리는 중…</li>';
     const running = raid.view?.status === 'running';
     $('#host-controls').classList.toggle('hidden', !raid.isHost);

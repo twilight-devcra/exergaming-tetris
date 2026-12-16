@@ -106,6 +106,9 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 .lobby-card { width: min(820px, 96vw); display: flex; flex-direction: column; gap: 6px; }
 .lobby-card::before { background: var(--danger); }
 .lobby-card h2 { margin: 0; }
+.lobby-name { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 34px; }
+.name-form { display: flex; align-items: center; gap: 6px; }
+.name-form input[type="text"] { flex: none; width: 12em; font-family: inherit; }
 .lobby-card .eyebrow { color: var(--danger); }
 .lobby-options { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .lobby-option { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }

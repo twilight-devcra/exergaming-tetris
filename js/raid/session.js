@@ -61,6 +61,13 @@ export class RaidSession {
 
   get isHost() { return this.offline || (!!this.hostId && this.hostId === this.me); }
 
+  // 이름 바꾸기: 방장이면 바로, 팀원이면 다음 보고(report)에 실려 간다
+  setLabel(label) {
+    this.info.label = label;
+    const member = this.boss?.state.members[this.me];
+    if (member) member.label = label;
+  }
+
   // ---------- 방 ----------
   createRoom() { this.open({ t: 'create' }); }
   joinRoom(code) { this.open({ t: 'join', room: String(code) }); }
