@@ -12,15 +12,24 @@
 //   { t: 'info', open, name, players, detail }  방장만: 방 목록에 보일 내용. open = 판 중이 아니라 들어와도 된다
 //   { t: 'list', kind }                → { t: 'rooms', rooms: [{ code, kind, name, players, detail }] }  열린 방 목록 (kind 가 없으면 모든 모드)
 //   { t: 'lookup', room }              → { t: 'lookup', room, kind }  그 번호의 방이 어떤 모드인지 (없으면 kind: null). 방 번호로 들어갈 때
+//   { t: 'admin', key, op, values }    관리 화면(admin.html)만. op = 'get' | 'set' (values = 서버 난이도 값 전체)
+//                                      → { t: 'admin', ok, values, savedAt, status } 또는 { t: 'admin', ok: false, reason: 'bad-key' }
+//                                      열쇠를 ADMIN_TRIES 번 틀린 연결은 닫는다
 // 중계 → 클라이언트
 //   { t: 'welcome', room, host, members }   members = [{ id, connected }]
 //   { t: 'members', host, members }         누가 들어오고 나가거나 방장이 바뀌면
 //   { t: 'msg', from, data }
 //   { t: 'error', reason }                  'no-room' | 'room-full' | 'bad-message'
+//   { t: 'tuning', values }                 서버 난이도 값 (js/tuning.js). 붙자마자, 그리고 관리 화면에서 바꿀 때마다 모두에게
 // 방장 연결이 HOST_GRACE_MS 넘게 끊기면 가장 먼저 들어온 연결된 사람이 방장이 된다. 아무도 없는 방은 ROOM_IDLE_MS 뒤에 지운다.
 // 다른 사람이 연결되어 있는 방에서 MEMBER_GONE_MS 넘게 끊긴 사람은 빠진다 (새로 고치거나 창을 닫은 태블릿).
 // 모두 끊긴 방에서는 빼지 않는다: 와이파이가 다 같이 끊겼다 돌아와도 같은 방에 다시 들어간다.
+// 서버 난이도 값과 관리 열쇠는 DATA_DIR (RELAY_DATA, 기본 저장소의 .relay/, git 이 무시한다) 에 둔다:
+//   tuning.json   { values, savedAt }. 중계는 값의 뜻을 모른다 (모드: { 'KEY' | 'KEY.i': 수 }) — 범위는 태블릿이 맞춘다
+//   admin-key.txt 관리 열쇠 (ADMIN_KEY 가 없으면 처음 쓸 때 만든다)
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
 const HOST_GRACE_MS = 4000;
 const ROOM_IDLE_MS = 10 * 60 * 1000;
@@ -29,8 +38,12 @@ const MAX_MEMBERS = 30;
 const MAX_ROOMS = 2000;
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const DATA_DIR = process.env.RELAY_DATA || path.join(__dirname, '..', '.relay');
+const ADMIN_TRIES = 5;
+const MAX_TUNING_BYTES = 16 * 1024;
 
 const rooms = new Map(); // code → { code, host, members: Map id → { id, socket, joinedAt }, hostTimer, idleTimer }
+const sockets = new Set(); // 지금 붙어 있는 모든 연결 (방에 없는 방 목록·관리 화면 포함)
 
 function newRoomCode() {
   for (let tries = 0; tries < 100; tries++) {
@@ -117,6 +130,109 @@ class Socket {
       // 0xA (pong), 이어 붙인 조각(0x0) 은 무시: 브라우저는 작은 메시지를 나누지 않는다
     }
   }
+}
+
+// ---------- 서버 난이도 값과 관리 열쇠 ----------
+let tuning = null; // { values, savedAt } (처음 쓸 때 파일에서 읽는다)
+let key = null;
+
+function readTuning() {
+  if (tuning) return tuning;
+  try {
+    const saved = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'tuning.json'), 'utf8'));
+    tuning = { values: cleanTuningValues(saved.values), savedAt: Number(saved.savedAt) || null };
+  } catch {
+    tuning = { values: {}, savedAt: null };
+  }
+  return tuning;
+}
+
+function saveTuning(values) {
+  tuning = { values, savedAt: Date.now() };
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const file = path.join(DATA_DIR, 'tuning.json');
+  fs.writeFileSync(file + '.tmp', JSON.stringify(tuning, null, 2));
+  fs.renameSync(file + '.tmp', file);
+}
+
+// 모양만 본다: { 모드(소문자): { 'KEY' | 'KEY.i': 유한한 수 } }. 맞지 않는 것은 버린다
+function cleanTuningValues(values) {
+  const clean = {};
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return clean;
+  for (const [mode, fields] of Object.entries(values).slice(0, 10)) {
+    if (!/^[a-z]{1,20}$/.test(mode) || !fields || typeof fields !== 'object' || Array.isArray(fields)) continue;
+    const kept = {};
+    for (const [id, value] of Object.entries(fields).slice(0, 200)) {
+      if (/^[A-Z][A-Z0-9_]{0,39}(\.\d{1,2})?$/.test(id) && typeof value === 'number' && Number.isFinite(value)) kept[id] = value;
+    }
+    if (Object.keys(kept).length) clean[mode] = kept;
+  }
+  return clean;
+}
+
+// 관리 열쇠: ADMIN_KEY, 없으면 DATA_DIR/admin-key.txt (없으면 만든다)
+function adminKey() {
+  if (key) return key;
+  if (process.env.ADMIN_KEY) return (key = process.env.ADMIN_KEY);
+  const file = path.join(DATA_DIR, 'admin-key.txt');
+  try {
+    key = fs.readFileSync(file, 'utf8').trim();
+  } catch { /* 처음 */ }
+  if (!key) {
+    key = crypto.randomBytes(12).toString('base64url');
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(file, key + '\n');
+  }
+  return key;
+}
+
+function keyMatches(given) {
+  if (typeof given !== 'string') return false;
+  const want = Buffer.from(adminKey());
+  const got = Buffer.from(given);
+  return got.length === want.length && crypto.timingSafeEqual(got, want);
+}
+
+function tuningMessage() {
+  return JSON.stringify({ t: 'tuning', values: readTuning().values });
+}
+
+// 관리 화면이 보는 지금 상태: 붙은 연결 수와 방들
+function serverStatus() {
+  return {
+    sockets: sockets.size,
+    rooms: [...rooms.values()].map((room) => ({
+      code: room.code,
+      kind: room.kind,
+      members: room.members.size,
+      connected: [...room.members.values()].filter((member) => member.socket).length,
+      open: !!room.info?.open,
+      name: room.info?.name || '',
+      detail: room.info?.detail || '',
+    })),
+  };
+}
+
+function handleAdmin(socket, message) {
+  if (!keyMatches(message.key)) {
+    socket.badKeys = (socket.badKeys || 0) + 1;
+    socket.send({ t: 'admin', ok: false, reason: 'bad-key' });
+    if (socket.badKeys >= ADMIN_TRIES) socket.close();
+    return;
+  }
+  if (message.op === 'set') {
+    const values = cleanTuningValues(message.values);
+    if (JSON.stringify(values).length > MAX_TUNING_BYTES) return socket.send({ t: 'admin', ok: false, reason: 'too-big' });
+    try {
+      saveTuning(values);
+    } catch (error) {
+      return socket.send({ t: 'admin', ok: false, reason: 'save-failed', detail: String(error.message || error).slice(0, 200) });
+    }
+    const out = tuningMessage();
+    for (const other of sockets) other.send(out);
+  }
+  const { values, savedAt } = readTuning();
+  socket.send({ t: 'admin', ok: true, op: message.op === 'set' ? 'set' : 'get', values, savedAt, status: serverStatus() });
 }
 
 // ---------- 방 ----------
@@ -222,6 +338,8 @@ function handle(socket, text) {
   const memberId = typeof message.member === 'string' ? message.member.slice(0, 40) : null;
   if (message.t === 'ping') {
     socket.send({ t: 'pong', at: message.at });
+  } else if (message.t === 'admin') {
+    handleAdmin(socket, message);
   } else if (message.t === 'create' && memberId) {
     const code = rooms.size < MAX_ROOMS ? newRoomCode() : null;
     if (!code) return socket.send({ t: 'error', reason: 'room-full' });
@@ -271,7 +389,12 @@ function attachRelay(server) {
     if (!key || (request.headers.upgrade || '').toLowerCase() !== 'websocket') return tcp.destroy();
     const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
     tcp.write(['HTTP/1.1 101 Switching Protocols', 'Upgrade: websocket', 'Connection: Upgrade', `Sec-WebSocket-Accept: ${accept}`, '', ''].join('\r\n'));
-    new Socket(tcp, handle, leave);
+    const socket = new Socket(tcp, handle, (closed) => {
+      sockets.delete(closed);
+      leave(closed);
+    });
+    sockets.add(socket);
+    socket.send(tuningMessage()); // 서버 난이도 값: 붙자마자 (방 목록만 보는 기기도 받아 둔다)
   });
   // 끊긴 줄 모르는 연결 정리: 30초마다 ping, 응답 없으면 닫는다
   const sweep = setInterval(() => {
@@ -310,7 +433,7 @@ function liveRooms() {
   return [...rooms.values()].filter((room) => [...room.members.values()].some((member) => member.socket)).length;
 }
 
-module.exports = { attachRelay, liveRooms };
+module.exports = { attachRelay, liveRooms, adminKey, DATA_DIR };
 
 if (require.main === module) {
   const http = require('http');
@@ -320,5 +443,8 @@ if (require.main === module) {
     if (request.url === '/status') return response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ rooms: liveRooms() }));
     response.writeHead(200, { 'Content-Type': 'text/plain' }).end('raid relay');
   });
-  attachRelay(server).listen(port, host, () => console.log(`raid relay: ws://localhost:${port}`));
+  attachRelay(server).listen(port, host, () => {
+    console.log(`raid relay: ws://localhost:${port}`);
+    console.log(`관리 화면 (서버 난이도): 게임 주소/admin.html , 열쇠는 ${process.env.ADMIN_KEY ? 'ADMIN_KEY' : path.join(DATA_DIR, 'admin-key.txt')}`);
+  });
 }

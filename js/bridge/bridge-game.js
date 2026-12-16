@@ -2,7 +2,8 @@
 // 지금은 연결 없이 이 태블릿 안에서 다 돈다. 연결 흉내(FakeLink)가 메시지를 설정한 만큼 늦게 전해서,
 // 실제 중계를 거칠 때처럼 다른 사람 블록이 늦게 보이고, 가끔 내 블록이 팀원 블록과 겹쳐 그 칸만 사라진다.
 // main 이 쓰는 Game 모양: update, over, frameEvents, engine.end, summary, variant(= 자기 자신), targetRpm, settings
-import { BRIDGE, boardWidth } from './rules.js';
+import { BRIDGE, boardWidth, applyTowerTuning, waterStart } from './rules.js';
+import { serverTuning } from '../tuning.js';
 import { levelById, starsFor } from './levels.js';
 import { BridgeReferee } from './referee.js';
 import { BridgeClient } from './client.js';
@@ -20,6 +21,8 @@ export class BridgeGame {
   constructor(settings, seed = Date.now(), { headless = false, clock = () => performance.now() } = {}) {
     if (settings.net) return this.setupNet(settings, { headless, clock });
     this.settings = { maxSeconds: Infinity, raid: null, ...settings };
+    // 서버 난이도 값 (이 기기에 받아 둔 것). 시험 도구는 settings.towerTuning 으로 정한다
+    this.tuning = applyTowerTuning(this.settings.towerTuning ?? serverTuning().tower);
     this.seed = seed;
     this.elapsed = 0;
     this.rpm = 0;
@@ -42,7 +45,7 @@ export class BridgeGame {
       hazards: this.settings.bridgeHazards ?? true, random, level: this.level });
     this.link.attach('ref', (from, message) => this.referee.onMessage(from, message), false);
     this.clients = this.players.map((player) => {
-      const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919, startPlanks: this.level?.start ?? BRIDGE.START_PLANKS,
+      const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919, startPlanks: waterStart(this.level),
         send: (to, message) => this.link.post(player.id, to, message, to === 'ref' ? 1 : 2) });
       this.link.attach(player.id, (from, message) => client.receive(from, message));
       return client;
@@ -59,6 +62,7 @@ export class BridgeGame {
   setupNet(settings, { headless, clock }) {
     const { session, start } = settings.net;
     this.settings = { maxSeconds: Infinity, raid: null, ...settings, bridgeLevel: start.level, bridgeHazards: start.hazards };
+    this.tuning = applyTowerTuning(start.tuning); // 방장이 출발 때 정한 서버 난이도 값: 모든 태블릿이 같은 값으로
     this.seed = start.seed;
     this.networked = true;
     this.session = session;
@@ -94,7 +98,7 @@ export class BridgeGame {
       const local = player.index === this.meIndex || (this.isHost && player.bot);
       if (!local) return { id: player.id, zone: zoneOf(player.index, team, this.width), shadow: true };
       const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: start.seed + player.index * 7919,
-        startPlanks: this.level?.start ?? BRIDGE.START_PLANKS, send: (to, message) => this.link.post(player.id, to, message) });
+        startPlanks: waterStart(this.level), send: (to, message) => this.link.post(player.id, to, message) });
       this.link.attach(player.id, (from, message) => client.receive(from, message));
       return client;
     });

@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>페달 블록 · 서버 난이도</title>
+  <link rel="icon" href="data:,">
+  <style>
+    /* 관리 화면: 게임과 같은 어두운 색. 게임 css 는 화면 전체를 캔버스로 쓰므로 따로 둔다 */
+    :root {
+      --bg: #0b1016; --panel: #121b26; --panel-2: #182330; --edge: rgba(255, 255, 255, 0.12);
+      --text: #ece8e1; --quiet: #8a96a3; --accent: #22e5ff; --good: #b8ff3d; --warn: #ffb020; --danger: #ff3b5c;
+      font-family: "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.45; }
+    main { max-width: 860px; margin: 0 auto; padding: 24px 18px 120px; }
+    h1 { font-size: 26px; margin: 0 0 4px; font-weight: 900; letter-spacing: -0.5px; }
+    h2 { font-size: 19px; margin: 0; font-weight: 800; }
+    h3 { font-size: 13px; margin: 22px 0 6px; color: var(--accent); font-weight: 700; letter-spacing: 0.04em; }
+    p { margin: 6px 0; }
+    .quiet { color: var(--quiet); }
+    .small { font-size: 13px; }
+    .card { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 16px 18px; margin-top: 16px; }
+    .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .hidden { display: none !important; }
+    button { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--edge); border-radius: 6px;
+      padding: 7px 14px; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.4; cursor: default; }
+    button.primary { background: var(--accent); color: #06141a; border-color: var(--accent); font-weight: 800; }
+    button.link { background: none; border: none; padding: 2px 4px; color: var(--quiet); font-size: 13px; text-decoration: underline; }
+    button.link:hover { color: var(--text); }
+    input[type="text"], input[type="password"], input[type="number"] { font: inherit; color: var(--text); background: var(--bg);
+      border: 1px solid var(--edge); border-radius: 6px; padding: 6px 8px; }
+    input[type="number"] { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--quiet); margin-right: 6px; }
+    .dot.on { background: var(--good); }
+    .dot.bad { background: var(--danger); }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) 180px 92px; gap: 6px 14px; align-items: center;
+      padding: 8px 10px; border-radius: 6px; border-left: 3px solid transparent; }
+    .row + .row { margin-top: 2px; }
+    .row.changed { background: rgba(34, 229, 255, 0.06); border-left-color: var(--accent); }
+    .row.unsaved { border-left-color: var(--warn); background: rgba(255, 176, 32, 0.08); }
+    .row .label { min-width: 0; }
+    .row .default { font-size: 12px; color: var(--quiet); }
+    .row .default button { font-size: 12px; }
+    .summary { font-size: 13px; color: var(--quiet); padding: 2px 10px 6px; }
+    .summary b { color: var(--text); font-weight: 700; }
+    .rooms { list-style: none; padding: 0; margin: 8px 0 0; }
+    .rooms li { padding: 4px 0; border-top: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
+    .tag { font-size: 12px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--edge); color: var(--quiet); margin-left: 6px; }
+    .tag.play { color: var(--warn); border-color: var(--warn); }
+    .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: rgba(11, 16, 22, 0.96); border-top: 1px solid var(--edge); }
+    .bar-inner { max-width: 860px; margin: 0 auto; padding: 12px 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .bar-inner .grow { flex: 1; min-width: 180px; }
+    .message { color: var(--danger); }
+    .message.ok { color: var(--good); }
+    form.key { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    form.key input { flex: 1; min-width: 220px; }
+    @media (max-width: 620px) {
+      .row { grid-template-columns: minmax(0, 1fr) 92px; }
+      .row input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>서버 난이도</h1>
+  <p class="quiet">이 서버(중계)에 붙는 모든 태블릿이 쓰는 값이에요. 저장하면 바로 모두에게 가고, <b>다음에 시작하는 판부터</b> 써요 (이미 하고 있는 판은 그대로). 혼자 연습도 마지막으로 받은 값을 써요.</p>
+
+  <section class="card">
+    <div class="card-head">
+      <h2><span id="conn-dot" class="dot"></span><span id="conn-text">연결하는 중…</span></h2>
+      <span class="small quiet" id="relay-url"></span>
+    </div>
+    <div id="status" class="small quiet"></div>
+    <ul id="rooms" class="rooms small"></ul>
+    <form id="key-form" class="key hidden">
+      <input id="key-input" type="password" autocomplete="current-password" placeholder="관리 열쇠">
+      <button type="submit" class="primary">들어가기</button>
+      <p class="small quiet" style="flex-basis: 100%">열쇠는 서버 PC 의 <code>.relay/admin-key.txt</code> 에 있어요 (공용 중계: <code>C:\relay\exergaming-tetris\.relay\admin-key.txt</code>). <code>node server.js</code> 는 시작할 때 열쇠가 든 주소를 찍어 줘요.</p>
+      <p id="key-message" class="small message" style="flex-basis: 100%"></p>
+    </form>
+  </section>
+
+  <div id="modes"></div>
+</main>
+
+<div id="bar" class="bar hidden">
+  <div class="bar-inner">
+    <span class="grow"><span id="bar-text"></span> <span id="bar-message" class="small message"></span></span>
+    <button id="revert" type="button">되돌리기</button>
+    <button id="save" type="button" class="primary">저장해서 모두에게 보내기</button>
+  </div>
+</div>
+
+<script type="module">
+  import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning, walkSpeed } from './js/bridge/rules.js';
+  import { tuningId, fieldDefault } from './js/tuning.js';
+  import { LEVELS } from './js/bridge/levels.js';
+  import { relayUrlFor } from './js/raid/session.js';
+
+  const KEY_STORE = 'pedalblocks.adminKey';
+  const STATUS_SECONDS = 5;
+
+  // 모드마다: 스키마, 기본값, 값 다듬기 (중계에는 { 모드 id: 값 } 으로 간다)
+  const MODES = [
+    { id: 'tower', title: '마법사의 탑', schema: TOWER_TUNING, defaults: BRIDGE_DEFAULTS, clean: cleanTowerTuning, summary: towerSummary },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  const state = { socket: null, key: '', authed: false, saved: {}, draft: {}, savedAt: null, status: null, message: '', retry: null };
+
+  // 주소의 #key= 는 받아 두고 주소에서 지운다
+  const fromHash = new URLSearchParams(location.hash.slice(1)).get('key');
+  if (fromHash) {
+    localStorage.setItem(KEY_STORE, fromHash);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  state.key = localStorage.getItem(KEY_STORE) || '';
+
+  let savedSetting = '';
+  try { savedSetting = JSON.parse(localStorage.getItem('pedalblocks.settings') || '{}').raidRelay || ''; } catch { /* 없음 */ }
+  const url = relayUrlFor(savedSetting);
+  $('relay-url').textContent = url || '중계 주소 없음 (?relay=wss://… 로 정하세요)';
+
+  const decimals = (step) => (String(step).split('.')[1] || '').length;
+  const show = (field, value) => Number(value).toFixed(decimals(field.step));
+  const valueOf = (mode, values, field) => values[mode.id]?.[tuningId(field)] ?? fieldDefault(mode.defaults, field);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const cleanAll = (values) => Object.fromEntries(MODES.map((mode) => [mode.id, mode.clean(values[mode.id])]).filter(([, v]) => Object.keys(v).length));
+
+  // ---------- 연결 ----------
+  function connect() {
+    if (!url) return setConn('bad', '중계 주소가 없어요');
+    clearTimeout(state.retry);
+    let socket;
+    try { socket = new WebSocket(url); } catch { return later(); }
+    state.socket = socket;
+    setConn('', '연결하는 중…');
+    socket.onopen = () => {
+      setConn('on', '서버에 연결됨');
+      if (state.key) ask('get');
+      else showKeyForm('');
+    };
+    socket.onmessage = (event) => {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (data.t === 'admin') onAdmin(data);
+      else if (data.t === 'tuning' && state.authed) takeSaved(data.values, state.savedAt);
+    };
+    socket.onclose = () => {
+      if (state.socket !== socket) return;
+      setConn('bad', '연결이 끊겼어요. 다시 연결하는 중…');
+      later();
+    };
+  }
+
+  function later() { state.retry = setTimeout(connect, 3000); }
+
+  function ask(op, values) {
+    if (state.socket?.readyState === 1) state.socket.send(JSON.stringify({ t: 'admin', key: state.key, op, values }));
+  }
+
+  function onAdmin(data) {
+    if (!data.ok) {
+      if (data.reason === 'bad-key') {
+        state.authed = false;
+        localStorage.removeItem(KEY_STORE);
+        state.key = '';
+        showKeyForm('열쇠가 맞지 않아요 (다섯 번 틀리면 연결이 끊겨요)');
+      } else {
+        setBarMessage(`저장하지 못했어요: ${data.reason}${data.detail ? ` (${data.detail})` : ''}`, false);
+      }
+      return;
+    }
+    const first = !state.authed;
+    state.authed = true;
+    $('key-form').classList.add('hidden');
+    state.status = data.status;
+    takeSaved(data.values || {}, data.savedAt);
+    if (data.op === 'set') setBarMessage('저장했어요. 모든 태블릿에 보냈어요.', true);
+    if (first) render();
+    renderStatus();
+  }
+
+  // 서버 값이 왔다: 저장 안 한 고침이 없으면 화면 값도 따라간다
+  function takeSaved(values, savedAt) {
+    const dirty = !same(cleanAll(state.draft), cleanAll(state.saved));
+    state.saved = cleanAll(values);
+    state.savedAt = savedAt;
+    if (!dirty) state.draft = structuredClone(state.saved);
+    update();
+  }
+
+  function setConn(kind, text) {
+    $('conn-dot').className = `dot ${kind}`;
+    $('conn-text').textContent = text;
+  }
+
+  function showKeyForm(message) {
+    $('key-form').classList.remove('hidden');
+    $('key-message').textContent = message;
+    $('key-input').focus();
+  }
+
+  $('key-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    state.key = $('key-input').value.trim();
+    if (!state.key) return;
+    localStorage.setItem(KEY_STORE, state.key);
+    $('key-input').value = '';
+    if (state.socket?.readyState === 1) ask('get');
+    else connect();
+  });
+
+  setInterval(() => { if (state.authed && !document.hidden) ask('get'); }, STATUS_SECONDS * 1000);
+
+  // ---------- 화면 ----------
+  function render() {
+    const root = $('modes');
+    root.innerHTML = '';
+    for (const mode of MODES) {
+      const card = document.createElement('section');
+      card.className = 'card';
+      card.innerHTML = `<div class="card-head"><h2>${mode.title}</h2><button type="button" class="link" data-reset-mode="${mode.id}">이 모드 모두 기본값으로</button></div>`;
+      let summary = null;
+      for (const field of mode.schema) {
+        if (field.group) {
+          const heading = document.createElement('h3');
+          heading.textContent = field.group;
+          card.append(heading);
+          if (!summary && mode.summary) {
+            summary = document.createElement('div');
+            summary.className = 'summary';
+            summary.dataset.summary = mode.id;
+            card.append(summary);
+          }
+          continue;
+        }
+        const id = tuningId(field);
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.dataset.mode = mode.id;
+        row.dataset.id = id;
+        row.innerHTML = `
+          <div class="label">${field.label}${field.note ? `<div class="small quiet">${field.note}</div>` : ''}
+            <div class="default">기본 ${show(field, fieldDefault(mode.defaults, field))} <button type="button" class="link" data-reset>기본값으로</button></div></div>
+          <input type="range" min="${field.min}" max="${field.max}" step="${field.step}">
+          <input type="number" min="${field.min}" max="${field.max}" step="${field.step}">`;
+        card.append(row);
+      }
+      root.append(card);
+    }
+    $('bar').classList.remove('hidden');
+    update();
+  }
+
+  function setValue(mode, field, value) {
+    const values = { ...state.draft[mode.id], [tuningId(field)]: Number(value) };
+    state.draft = { ...state.draft, [mode.id]: mode.clean(values) };
+    setBarMessage('', true);
+    update();
+  }
+
+  $('modes').addEventListener('input', (event) => {
+    const row = event.target.closest('.row');
+    if (!row || event.target.type !== 'range') return;
+    const { mode, field } = locate(row);
+    setValue(mode, field, event.target.value);
+  });
+  $('modes').addEventListener('change', (event) => {
+    const row = event.target.closest('.row');
+    if (!row || event.target.type !== 'number') return;
+    const { mode, field } = locate(row);
+    if (event.target.value === '') return update();
+    setValue(mode, field, event.target.value);
+  });
+  $('modes').addEventListener('click', (event) => {
+    if (event.target.dataset.resetMode) {
+      state.draft = { ...state.draft, [event.target.dataset.resetMode]: {} };
+      setBarMessage('', true);
+      return update();
+    }
+    if (event.target.hasAttribute('data-reset')) {
+      const { mode, field } = locate(event.target.closest('.row'));
+      setValue(mode, field, fieldDefault(mode.defaults, field));
+    }
+  });
+
+  function locate(row) {
+    const mode = MODES.find((item) => item.id === row.dataset.mode);
+    return { mode, field: mode.schema.find((field) => field.key && tuningId(field) === row.dataset.id) };
+  }
+
+  function update() {
+    for (const row of document.querySelectorAll('.row')) {
+      const { mode, field } = locate(row);
+      const value = valueOf(mode, state.draft, field);
+      const range = row.querySelector('input[type="range"]');
+      const number = row.querySelector('input[type="number"]');
+      range.value = value;
+      if (document.activeElement !== number) number.value = show(field, value);
+      row.classList.toggle('changed', value !== fieldDefault(mode.defaults, field));
+      row.classList.toggle('unsaved', value !== valueOf(mode, state.saved, field));
+    }
+    for (const mode of MODES) {
+      const box = document.querySelector(`[data-summary="${mode.id}"]`);
+      if (box) box.innerHTML = mode.summary(state.draft[mode.id] || {});
+    }
+    const draft = cleanAll(state.draft);
+    let unsaved = 0;
+    let changed = 0;
+    for (const mode of MODES) {
+      for (const field of mode.schema) {
+        if (!field.key) continue;
+        if (valueOf(mode, draft, field) !== valueOf(mode, state.saved, field)) unsaved++;
+        if (valueOf(mode, draft, field) !== fieldDefault(mode.defaults, field)) changed++;
+      }
+    }
+    const when = state.savedAt ? `마지막 저장 ${new Date(state.savedAt).toLocaleString('ko-KR')}` : '아직 저장한 적 없음';
+    $('bar-text').textContent = unsaved ? `저장 안 한 바뀐 값 ${unsaved}개` : `서버 값: 기본값과 다른 것 ${changed}개 · ${when}`;
+    $('save').disabled = !unsaved || !state.authed;
+    $('revert').disabled = !unsaved;
+  }
+
+  function setBarMessage(text, ok) {
+    $('bar-message').textContent = text;
+    $('bar-message').className = `small message${ok ? ' ok' : ''}`;
+  }
+
+  $('save').addEventListener('click', () => ask('set', cleanAll(state.draft)));
+  $('revert').addEventListener('click', () => {
+    state.draft = structuredClone(state.saved);
+    setBarMessage('', true);
+    update();
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    if (!same(cleanAll(state.draft), cleanAll(state.saved))) event.preventDefault();
+  });
+
+  function renderStatus() {
+    const status = state.status;
+    if (!status) return;
+    const kinds = { raid: '보스 레이드', tower: '마법사의 탑' };
+    $('status').textContent = `지금 붙어 있는 기기 ${status.sockets}대 · 방 ${status.rooms.length}개`;
+    $('rooms').innerHTML = status.rooms.map((room) =>
+      `<li>${room.code} · ${kinds[room.kind] || room.kind || '?'} · ${room.connected}/${room.members}명${room.name ? ` · ${escape(room.name)}` : ''}${room.detail ? ` · ${escape(room.detail)}` : ''}`
+      + `<span class="tag${room.open ? '' : ' play'}">${room.open ? '기다리는 중' : '판 중'}</span></li>`).join('');
+  }
+
+  const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  // 탑: 물 값을 읽기 쉽게 (분에 몇 계단, 처음 물까지 몇 초)
+  function towerSummary(values) {
+    const mode = MODES[0];
+    const get = (key, index) => valueOf(mode, { tower: values }, { key, index });
+    const team = get('WALK_SPEED');
+    const solo = team * walkSpeed(1) / walkSpeed(2); // 혼자는 보드 폭(10칸) 만큼 느리다
+    const shift = get('TOWER_START_SHIFT');
+    const starts = LEVELS.map((level) => Math.max(1, level.start + shift));
+    return `물: 팀 <b>${(team * 60).toFixed(1)}</b> 계단/분, 혼자 <b>${(solo * 60).toFixed(1)}</b> 계단/분 · 끝없는 탑은 물이 <b>${get('START_PLANKS')}</b> 계단 아래 (안 쌓으면 ${Math.round(get('START_PLANKS') / team)}초)`
+      + ` · 탑은 ${Math.min(...starts)}–${Math.max(...starts)} 계단 아래 · 가장 빠른 물 ${(get('MAX_SPEED') * 60).toFixed(1)} 계단/분`;
+  }
+
+  connect();
+</script>
+</body>
+</html>

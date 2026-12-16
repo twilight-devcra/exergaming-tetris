@@ -3,7 +3,7 @@
 // 늦게 온 블록: 보낸 사람이 본 보드 번호(base) 뒤에 지워진 줄만큼 내려 주고, 그 자리에 놓는다. 이미 찬 칸에 겹치는 칸만 버린다
 // (블록을 옮기거나 거절하지 않는다: 놓은 사람이 본 자리 그대로).
 // 지금은 한 태블릿 안에서 돈다 (js/bridge/bridge-game.js). 나중에 중계 서버나 방장 태블릿에서 그대로 돌릴 수 있게 화면·시계와 무관하다.
-import { BRIDGE, BOARD_ROWS, emptyGrid, emptyRow, shiftAfterClear, gapsAllowed, rowClears, zoneOf, hazardPlan, endlessHazardPlan, trainSpeed, ROCK, rockCluster, rockFits, settleFloating } from './rules.js';
+import { BRIDGE, BOARD_ROWS, emptyGrid, emptyRow, shiftAfterClear, gapsAllowed, rowClears, zoneOf, hazardPlan, endlessHazardPlan, trainSpeed, waterStart, ROCK, rockCluster, rockFits, settleFloating } from './rules.js';
 import { WEIRD_TYPES } from '../engine.js';
 
 export class BridgeReferee {
@@ -29,7 +29,7 @@ export class BridgeReferee {
     // 팀은 늘 맨 위 계단에 서 있다 (높이 = 쌓은 계단 planks). 물은 처음에 start 칸 아래에서 쉬지 않고 차오른다.
     // 물이 팀의 계단에 닿고 EDGE_GRACE 초 안에 새 계단이 없으면 판이 끝난다
     this.planks = 0;
-    this.water = -(level?.start ?? BRIDGE.START_PLANKS);
+    this.water = -waterStart(level);
     this.edge = 0;          // 물이 발밑에 닿은 채 버틴 시간
     this.status = 'running'; // running | lost | won
     this.lastWipe = {};     // 구역 번호 → 마지막으로 비운 op 번호

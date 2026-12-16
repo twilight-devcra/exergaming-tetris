@@ -2,6 +2,7 @@
 // 지운 줄이 다리 판자가 되고, 쉬지 않고 걷는 친구가 그 다리를 건넌다. 다리 끝에 닿아 버티지 못하면 판이 끝난다.
 // 이 파일: 보드 크기, 값, 블록 하나를 움직이는 규칙 (Pilot). 화면·연결과 무관해서 Node 에서도 돈다.
 import { pieceCells, KICKS_I, KICKS_JLSTZ, PIECE_TYPES, seededRandom, isWeird, boxSizeOf } from '../engine.js';
+import { applyValues, cleanValues } from '../tuning.js';
 
 export const BRIDGE = {
   COLS_PER_PLAYER: 6,      // 한 사람 몫의 칸 (6명이면 36칸)
@@ -19,6 +20,7 @@ export const BRIDGE = {
   MAX_LOCK_RESETS: 15,
   // 다리: 처음 판자, 지운 줄 수마다 판자 (여러 줄을 한 번에 지우면 더 많이)
   START_PLANKS: 8,
+  TOWER_START_SHIFT: 0,     // 탑(레벨)의 처음 물 깊이(levels.js start)에 더한다 (서버 난이도 값)
   PLANKS_FOR_LINES: [0, 1, 3, 5, 8],
   // 걷는 속도 (판자/초): 내내 같다 (빨라지면 판 길이가 정해져 버린다). 끝에 닿으면 EDGE_GRACE 초 버틴다
   // 페달 낙하로는 한 사람이 분에 블록 15개쯤이 끝이라 팀은 분에 9줄쯤 (0.15/초)이 끝이다. 걷기는 그보다 느리다.
@@ -59,6 +61,57 @@ export const BRIDGE = {
   ROCK_MAX_WIDTH: 3,
   ROCK_MAX_HEIGHT: 3,
 };
+
+export const BRIDGE_DEFAULTS = structuredClone(BRIDGE);
+
+// ---------- 서버 난이도 값 (관리 화면 admin.html → 중계 → 모든 태블릿) ----------
+// 방장 태블릿이 판을 시작할 때 서버 값을 출발 소식(start.tuning)에 실어 모두 같은 값으로 판을 한다. 혼자 연습은 이 기기에 받아 둔 값.
+// 스키마 모양은 js/tuning.js
+export const TOWER_TUNING = [
+  { group: '물' },
+  { key: 'WALK_SPEED', label: '물이 차오르는 빠르기 (계단/초)', note: '혼자 하기는 보드가 넓은 만큼 느리게 (기본 0.06)', min: 0.02, max: 0.3, step: 0.005 },
+  { key: 'START_PLANKS', label: '끝없는 탑: 처음 물 깊이 (계단)', min: 2, max: 40, step: 1 },
+  { key: 'TOWER_START_SHIFT', label: '탑: 처음 물 깊이 더하기 (계단)', note: '탑마다 12–14 계단 아래에서 시작', min: -10, max: 20, step: 1 },
+  { key: 'LEAD_FREE', label: '이만큼 앞서기까지는 기본 빠르기 (계단)', min: 3, max: 60, step: 1 },
+  { key: 'LEAD_GAIN', label: '그보다 한 계단 앞설 때마다 빨라지는 만큼 (계단/초)', min: 0, max: 0.05, step: 0.001 },
+  { key: 'MAX_SPEED', label: '가장 빠른 물 (계단/초)', min: 0.05, max: 0.6, step: 0.01 },
+  { key: 'EDGE_GRACE', label: '물이 발밑에 닿고 버티는 시간 (초)', min: 0, max: 10, step: 0.5 },
+  { group: '계단과 블록' },
+  { key: 'PLANKS_FOR_LINES', index: 1, label: '한 줄 지우면 계단', min: 0, max: 5, step: 1 },
+  { key: 'PLANKS_FOR_LINES', index: 2, label: '두 줄 한 번에 계단', min: 0, max: 10, step: 1 },
+  { key: 'PLANKS_FOR_LINES', index: 3, label: '세 줄 한 번에 계단', min: 0, max: 15, step: 1 },
+  { key: 'PLANKS_FOR_LINES', index: 4, label: '네 줄 한 번에 계단', min: 0, max: 20, step: 1 },
+  { key: 'GAPS_BY_TEAM', index: 4, label: '4명: 줄에 남겨도 지워지는 빈칸', min: 0, max: 4, step: 1 },
+  { key: 'GAPS_BY_TEAM', index: 5, label: '5명: 줄에 남겨도 지워지는 빈칸', min: 0, max: 4, step: 1 },
+  { key: 'GAPS_BY_TEAM', index: 6, label: '6명: 줄에 남겨도 지워지는 빈칸', min: 0, max: 4, step: 1 },
+  { key: 'CREEP_ROWS', label: '안 밟아도 떨어지는 빠르기 (줄/초)', min: 0, max: 3, step: 0.05 },
+  { key: 'PEDAL_ROWS', label: '목표만큼 밟으면 더 떨어지는 빠르기 (줄/초)', min: 0.5, max: 12, step: 0.1 },
+  { group: '위험 요소 (마법사)' },
+  { key: 'HAZARD_FIRST', label: '첫 위험까지 (초)', min: 3, max: 180, step: 1 },
+  { key: 'HAZARD_EVERY', index: 0, label: '위험 사이 간격: 처음, 짧게 (초)', min: 4, max: 120, step: 1 },
+  { key: 'HAZARD_EVERY', index: 1, label: '위험 사이 간격: 처음, 길게 (초)', min: 6, max: 120, step: 1 },
+  { key: 'HAZARD_EVERY_LATE', index: 0, label: '위험 사이 간격: 가장 셀 때, 짧게 (초)', min: 4, max: 120, step: 1 },
+  { key: 'HAZARD_EVERY_LATE', index: 1, label: '위험 사이 간격: 가장 셀 때, 길게 (초)', min: 6, max: 120, step: 1 },
+  { key: 'HAZARD_RAMP', label: '끝없는 탑: 가장 세지기까지 (초)', min: 30, max: 1200, step: 10 },
+  { key: 'HAZARD_MORE_EVERY', label: '끝없는 탑: 한 명 더 걸리는 간격 (초)', min: 30, max: 1200, step: 10 },
+  { key: 'HAZARD_WARN', label: '위험 미리 알림 (초)', min: 1, max: 10, step: 0.5 },
+  { key: 'FOG_SECONDS', index: 0, label: '안개 시간: 처음 (초)', min: 3, max: 60, step: 1 },
+  { key: 'FOG_SECONDS', index: 1, label: '안개 시간: 가장 셀 때 (초)', min: 3, max: 60, step: 1 },
+  { key: 'FOG_ROWS', index: 0, label: '안개가 덮는 줄: 처음', min: 2, max: 14, step: 1 },
+  { key: 'FOG_ROWS', index: 1, label: '안개가 덮는 줄: 가장 셀 때', min: 2, max: 14, step: 1 },
+  { key: 'WEIRD_SHOW_SECONDS', label: '괴상한 조각 알림 (초)', min: 2, max: 30, step: 1 },
+  { key: 'ROCK_HANG', label: '바위가 매달려 있는 시간 (초)', min: 2, max: 20, step: 0.5 },
+  { key: 'ROCK_BASE', index: 0, label: '바위 수 (6칸 보드): 처음', min: 0, max: 8, step: 0.5 },
+  { key: 'ROCK_BASE', index: 1, label: '바위 수 (6칸 보드): 가장 셀 때', min: 0, max: 8, step: 0.5 },
+  { key: 'ROCK_PER_ZONE', index: 0, label: '한 사람 늘 때 더하는 바위: 처음', min: 0, max: 3, step: 0.1 },
+  { key: 'ROCK_PER_ZONE', index: 1, label: '한 사람 늘 때 더하는 바위: 가장 셀 때', min: 0, max: 3, step: 0.1 },
+];
+
+export const cleanTowerTuning = (values) => cleanValues(TOWER_TUNING, BRIDGE_DEFAULTS, values);
+// BRIDGE 를 기본값 + values 로 맞춘다 (태블릿 하나에 판 하나라 전역으로 둔다). 판을 시작할 때, 보드를 만들기 전에 부른다
+export const applyTowerTuning = (values) => applyValues(BRIDGE, TOWER_TUNING, BRIDGE_DEFAULTS, values);
+// 처음 물 깊이 (팀보다 몇 계단 아래): 탑은 그 탑의 값, 끝없이는 START_PLANKS
+export const waterStart = (level) => (level ? Math.max(1, level.start + BRIDGE.TOWER_START_SHIFT) : BRIDGE.START_PLANKS);
 
 // 바위 칸 (보드 칸에 적는 값). 사람 번호('0'~'5')와 겹치지 않는다
 export const ROCK = 'R';

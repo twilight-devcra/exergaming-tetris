@@ -1,7 +1,7 @@
 // 의존성 없는 정적 파일 서버: node server.js → http://localhost:5173
 // 같은 포트에서 레이드 중계(WebSocket)도 받는다: ws://localhost:5173 (relay/relay.js)
 const http = require('http');
-const { attachRelay } = require('./relay/relay.js');
+const { attachRelay, adminKey } = require('./relay/relay.js');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -22,6 +22,7 @@ const server = http.createServer((request, response) => {
   // GitHub Pages 처럼 폴더 주소(/, /app/)는 그 안의 index.html 을 연다
   const file = path.join(__dirname, url.endsWith('/') ? url + 'index.html' : url);
   if (!file.startsWith(__dirname)) return response.writeHead(403).end();
+  if (url.split('/').some((part) => part.startsWith('.'))) return response.writeHead(403).end(); // .relay (관리 열쇠), .git, .claude
   fs.readFile(file, (error, data) => {
     if (error) return response.writeHead(404).end('not found');
     response.writeHead(200, { 'Content-Type': (types[path.extname(file)] || 'application/octet-stream') + '; charset=utf-8' });
@@ -31,4 +32,5 @@ const server = http.createServer((request, response) => {
 attachRelay(server).listen(port, () => {
   console.log(`http://localhost:${port}  (레이드 중계: ws://localhost:${port})`);
   for (const address of lanAddresses()) console.log(`같은 와이파이의 휴대폰·태블릿: http://${address}:${port}`);
+  console.log(`서버 난이도 관리 화면: http://localhost:${port}/admin.html#key=${adminKey()}`);
 });

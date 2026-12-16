@@ -6,6 +6,8 @@
 // - 연결이 잠깐 끊기면 팀원은 심판에게 지금 보드를 다시 받는다 (client.needsSync / referee.sync).
 //   방장이 끊기면 판은 끝난다 (심판을 넘겨받지 않는다: 시험판).
 import { LEVELS } from './levels.js';
+import { cleanTowerTuning } from './rules.js';
+import { serverTuning, receiveServerTuning } from '../tuning.js';
 
 const LOBBY_SECONDS = 0.5;
 const HELLO_SECONDS = 1;
@@ -129,6 +131,8 @@ export class TowerSession {
       this.setMembers(message.host, message.members);
     } else if (message.t === 'msg') {
       this.onData(message.from, message.data || {});
+    } else if (message.t === 'tuning') {
+      receiveServerTuning(message.values);
     } else if (message.t === 'pong') {
       this.rtt = Math.round(now() - message.at);
     } else if (message.t === 'error') {
@@ -239,7 +243,8 @@ export class TowerSession {
     }
     const round = this.lobby.round + 1;
     this.lobby = { ...this.lobby, status: 'running', round,
-      start: { round, seats, level: this.lobby.level, seed: Math.floor(Math.random() * 2e9), hazards: this.hazards, host: this.me } };
+      start: { round, seats, level: this.lobby.level, seed: Math.floor(Math.random() * 2e9), hazards: this.hazards, host: this.me,
+        tuning: cleanTowerTuning(serverTuning().tower) } }; // 서버 난이도 값: 출발 때 정해 판 중에는 바뀌지 않는다
     this.broadcastLobby();
   }
 

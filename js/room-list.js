@@ -1,6 +1,9 @@
 // 방 고르기 화면의 열린 방 목록: 중계(relay/relay.js)에 따로 붙어 2초마다 묻는다. 방에 들어가지는 않는다.
 // 방장 태블릿이 알린 방 중 판 중이 아닌 방만 온다 ({ code, kind, name, players, detail }). kind 를 주지 않으면 모든 모드.
 // lookup(code): 방 번호로 들어가기 전에 그 방의 모드를 묻는다 (판 중인 방도). 없으면 null.
+// 중계가 붙자마자 보내는 서버 난이도 값(tuning)도 여기서 받아 둔다 (js/tuning.js).
+import { receiveServerTuning } from './tuning.js';
+
 const LIST_SECONDS = 2;
 const RETRY_SECONDS = 4;
 const LOOKUP_SECONDS = 4;
@@ -43,6 +46,8 @@ export class RoomList {
       if (data.t === 'rooms' && Array.isArray(data.rooms)) {
         this.rooms = data.rooms;
         this.ready = true;
+      } else if (data.t === 'tuning') {
+        receiveServerTuning(data.values); // 서버 난이도 값 (혼자 연습도 쓴다)
       } else if (data.t === 'lookup') {
         this.answer(String(data.room), data.kind ?? null);
       }
