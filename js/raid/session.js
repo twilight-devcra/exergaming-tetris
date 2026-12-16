@@ -69,8 +69,8 @@ export class RaidSession {
   }
 
   // ---------- 방 ----------
-  createRoom() { this.open({ t: 'create' }); }
-  joinRoom(code) { this.open({ t: 'join', room: String(code) }); }
+  createRoom() { this.open({ t: 'create', kind: 'raid' }); }
+  joinRoom(code) { this.open({ t: 'join', room: String(code), kind: 'raid' }); }
 
   startOffline() {
     this.offline = true;
@@ -150,7 +150,7 @@ export class RaidSession {
   onRelay(message) {
     if (message.t === 'welcome') {
       this.room = message.room;
-      this.action = { t: 'join', room: message.room }; // 다시 연결하면 이 방으로
+      this.action = { t: 'join', room: message.room, kind: 'raid' }; // 다시 연결하면 이 방으로
       this.connected = true;
       this.status = 'in-room';
       this.reconnectDelay = 500;

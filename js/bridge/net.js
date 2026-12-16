@@ -48,8 +48,8 @@ export class TowerSession {
   get view() { return { status: this.lobby.status }; }
 
   // ---------- 방 (레이드 session.js 와 같은 중계 약속) ----------
-  createRoom() { this.open({ t: 'create' }); }
-  joinRoom(code) { this.open({ t: 'join', room: String(code) }); }
+  createRoom() { this.open({ t: 'create', kind: 'tower' }); }
+  joinRoom(code) { this.open({ t: 'join', room: String(code), kind: 'tower' }); }
 
   open(action) {
     if (!this.url) {
@@ -118,7 +118,7 @@ export class TowerSession {
     if (message.t === 'welcome') {
       if (this.room) this.reconnects++;
       this.room = message.room;
-      this.action = { t: 'join', room: message.room };
+      this.action = { t: 'join', room: message.room, kind: 'tower' };
       this.connected = true;
       this.status = 'in-room';
       this.reconnectDelay = 500;

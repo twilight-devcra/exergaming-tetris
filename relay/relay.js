@@ -2,8 +2,9 @@
 // 의존성 없는 WebSocket 서버. server.js 가 같은 포트에 붙여 쓰고, 따로 띄울 수도 있다: node relay/relay.js (PORT, 기본 8787)
 //
 // 클라이언트 → 중계
-//   { t: 'create', member }            방 만들기 (만든 사람이 방장). member = 태블릿이 정한 임의 id
-//   { t: 'join', room, member }        방 들어가기 (같은 member 로 다시 들어오면 이어서)
+//   { t: 'create', member, kind }      방 만들기 (만든 사람이 방장). member = 태블릿이 정한 임의 id. kind = 'raid' | 'tower'
+//   { t: 'join', room, member, kind }  방 들어가기 (같은 member 로 다시 들어오면 이어서).
+//                                      다른 모드의 방이거나, 아무도 없는 방에 처음 오는 사람이면 'no-room'
 //   { t: 'send', to, data }            to = member id 또는 '*' (나를 뺀 모두)
 //   { t: 'ping', at }                  → { t: 'pong', at }
 // 중계 → 클라이언트
@@ -171,13 +172,18 @@ function handle(socket, text) {
   } else if (message.t === 'create' && memberId) {
     const code = rooms.size < MAX_ROOMS ? newRoomCode() : null;
     if (!code) return socket.send({ t: 'error', reason: 'room-full' });
-    const room = { code, host: memberId, members: new Map(), hostTimer: null, idleTimer: null };
+    const room = { code, kind: typeof message.kind === 'string' ? message.kind.slice(0, 20) : null, host: memberId, members: new Map(), hostTimer: null, idleTimer: null };
     rooms.set(code, room);
     enter(room, memberId, socket);
   } else if (message.t === 'join' && memberId) {
     const room = rooms.get(String(message.room));
     if (!room) return socket.send({ t: 'error', reason: 'no-room' });
-    if (!room.members.has(memberId) && room.members.size >= MAX_MEMBERS) return socket.send({ t: 'error', reason: 'room-full' });
+    const returning = room.members.has(memberId);
+    const kind = typeof message.kind === 'string' ? message.kind.slice(0, 20) : null;
+    if (room.kind && kind && room.kind !== kind) return socket.send({ t: 'error', reason: 'no-room' }); // 다른 모드의 방
+    // 모두 나간 방은 다시 들어오는 사람(끊겼던 태블릿)만 받는다. 처음 오는 사람에게는 없는 방
+    if (!returning && ![...room.members.values()].some((member) => member.socket)) return socket.send({ t: 'error', reason: 'no-room' });
+    if (!returning && room.members.size >= MAX_MEMBERS) return socket.send({ t: 'error', reason: 'room-full' });
     enter(room, memberId, socket);
   } else if (message.t === 'send' && socket.room) {
     const room = socket.room;
