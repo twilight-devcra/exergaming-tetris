@@ -95,7 +95,8 @@ One tablet creates a room and gets a 4-digit code. The others type the code to j
 
 - The host broadcasts the full boss state twice a second, and new events (attacks, help, phase changes, end) immediately. Teammates send their state and any events the host hasn't acknowledged 4 times a second. Events carry sequence numbers, so a dropped connection loses nothing and counts nothing twice. The game keeps running locally while the connection is down.
 - If the host's connection is gone for 4 s, the relay makes the longest-connected teammate host, and that tablet continues the boss from the last state it received.
-- Pedaling still needs a secure page for Web Bluetooth, so for school use keep serving the game over HTTPS (GitHub Pages) and run the relay as its own service behind TLS: `node relay/relay.js` (`PORT`, default 8787). Put its `wss://` address in 설정 → 레이드 → 연결, or add `?relay=wss://…` to the page address. The relay sees only the labels the tablets send (grade, class, number) and game numbers. No names.
+- Pedaling still needs a secure page for Web Bluetooth, so for school use keep serving the game over HTTPS (GitHub Pages) and run the relay as its own service behind TLS: `node relay/relay.js` (`PORT`, default 8787; `GET /status` answers `{"rooms": n}`, the rooms someone is connected to). The relay sees only the labels the tablets send (grade, class, number) and game numbers. No names.
+- **The public relay** runs on the development PC and is reached through Tailscale Funnel at `wss://desktop-dj0jrtb.tail4413e8.ts.net` (`PUBLIC_RELAY` in `js/raid/session.js`). The GitHub Pages build uses it by default; 설정 → 레이드 → 연결 or `?relay=wss://…` overrides it, and a page served by `node server.js` (http or https) uses its own server. `tools/relay-host/install.ps1` (run once in an admin PowerShell) clones `main` to `C:\relay\exergaming-tetris` and registers a scheduled task that starts `relay-host.ps1` at boot, without logging in. That script keeps the relay running, fetches `main` every 3 minutes, and restarts the relay when `relay/` changed, waiting until no room is live (at most 3 hours) because a restart drops every room. Funnel is set once with `tailscale funnel --bg 8787`. Log: `C:\relay\relay-host.log`. The PC must stay on and awake for remote raids to work.
 
 **Testing.** `node tools/raid-test.mjs` starts a relay and connects a host and two teammates over real WebSockets. Each tablet is played by a bot at 10× speed. Partway through, the host drops, and the test checks that a teammate takes over and both remaining tablets finish with matching damage counts (allowing for clears made during the takeover, which the new host replays from its last snapshot). The test runs the session on a simulated clock so teammates estimate raid time at the test's speed. `node tools/simulate.mjs` also plays the raid offline with three simulated teammates.
 
@@ -160,7 +161,7 @@ Each game is stored on the tablet with grade, class, student number, score, cade
 
 - None of the numbers have been tuned with real kids yet.
 - The leaderboard only covers the one tablet. There is no sync or server (the raid relay only forwards live raid messages and stores nothing).
-- The raid relay isn't deployed anywhere yet. GitHub Pages can't host it, so raids from the Pages build only work as 혼자 연습 until a `wss://` relay is set up.
+- The public relay is only up while the development PC is on and awake. When it isn't, raids and the tower from the Pages build can't connect (혼자 연습 still works).
 - Raid boss HP and attack timing are tuned against simple bots, not real kids.
 - No PIN lock on settings yet.
 - The controller mapping is assumed. Adjust `GAMEPAD` in `js/controls.js` once the handlebar controllers are identified.

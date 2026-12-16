@@ -233,11 +233,19 @@ function attachRelay(server) {
   return server;
 }
 
-module.exports = { attachRelay };
+// 지금 누군가 연결된 방 수 (relay-host 가 업데이트로 재시작해도 되는지 볼 때 쓴다)
+function liveRooms() {
+  return [...rooms.values()].filter((room) => [...room.members.values()].some((member) => member.socket)).length;
+}
+
+module.exports = { attachRelay, liveRooms };
 
 if (require.main === module) {
   const http = require('http');
   const port = process.env.PORT || 8787;
-  const server = http.createServer((request, response) => response.writeHead(200, { 'Content-Type': 'text/plain' }).end('raid relay'));
+  const server = http.createServer((request, response) => {
+    if (request.url === '/status') return response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ rooms: liveRooms() }));
+    response.writeHead(200, { 'Content-Type': 'text/plain' }).end('raid relay');
+  });
   attachRelay(server).listen(port, () => console.log(`raid relay: ws://localhost:${port}`));
 }

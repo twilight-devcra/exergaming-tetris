@@ -11,12 +11,18 @@ const REPORT_SECONDS = 0.25;
 const PING_SECONDS = 2;
 const now = () => performance.now();
 
-// 중계 주소: 설정 > 주소창 ?relay= > 이 페이지를 연 서버 (node server.js 는 같은 포트에서 중계도 한다)
+// GitHub Pages 판이 쓰는 공용 중계: 개발 PC 에서 Tailscale Funnel 로 연다 (tools/relay-host)
+export const PUBLIC_RELAY = 'wss://desktop-dj0jrtb.tail4413e8.ts.net';
+
+// 중계 주소: 설정 > 주소창 ?relay= > GitHub Pages 면 공용 중계 > 이 페이지를 연 서버 (node server.js 는 같은 포트에서 중계도 한다)
 export function relayUrlFor(setting) {
   if (setting) return setting;
   const fromQuery = new URLSearchParams(globalThis.location?.search || '').get('relay');
   if (fromQuery) return fromQuery;
-  if (globalThis.location?.protocol === 'http:') return `ws://${location.host}`;
+  const where = globalThis.location;
+  if (where?.hostname?.endsWith('github.io')) return PUBLIC_RELAY;
+  if (where?.protocol === 'http:') return `ws://${where.host}`;
+  if (where?.protocol === 'https:') return `wss://${where.host}`;
   return '';
 }
 
