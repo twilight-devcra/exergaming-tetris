@@ -78,7 +78,7 @@ const App = {
   raidCode: '',          // 대기실에서 누르는 방 번호
   inviteBase: undefined, // 다른 기기가 열 이 페이지 주소 (localhost 로 열었으면 서버가 알려 준 이 PC 의 와이파이 주소). undefined = 아직 모름, null = 없음
   inviteLoading: false,
-  inviteShown: '',       // 지금 그려 둔 QR 코드의 주소
+  inviteShown: {},       // 화면마다 지금 그려 둔 QR 코드의 주소 { title, room }
   raidTickAt: performance.now(),
   lobbyTimer: 0,
 
@@ -117,7 +117,10 @@ const App = {
     this.state = state;
     const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
-    if (state === 'title') $('#title-variant').textContent = variantById(this.settings.variantId).title;
+    if (state === 'title') {
+      $('#title-variant').textContent = variantById(this.settings.variantId).title;
+      this.renderTitleInvite();
+    }
     this.updateTouch();
   },
 
@@ -228,6 +231,7 @@ const App = {
     $('#btn-start').onclick = () => this.openLogin();
     $('#btn-pedal').onclick = () => this.pedalInput.toggleConnection();
     $('#btn-settings').onclick = () => this.openSettings();
+    $('#btn-copy-title-url').onclick = () => this.copyInvite($('#title-url'), $('#btn-copy-title-url'));
   },
 
   showPedalStatus(state, detail) {
@@ -392,7 +396,7 @@ const App = {
     $('#btn-bot-add').onclick = () => { this.raid?.addBot(); this.renderLobby(); };
     $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
     $('#btn-raid-start').onclick = () => this.raid?.start();
-    $('#btn-copy-url').onclick = () => this.copyInvite();
+    $('#btn-copy-url').onclick = () => this.copyInvite($('#room-url'), $('#btn-copy-url'));
     $('#btn-lobby-back').onclick = () => {
       if (this.raid?.status === 'in-room' || this.raid?.status === 'connecting') {
         this.leaveRaid(); // 방에서 나와 방 고르기로
@@ -516,40 +520,47 @@ const App = {
       }
     }
     this.inviteBase = base;
+    if (this.state === 'title') this.renderTitleInvite();
     this.renderLobby();
   },
 
-  renderInvite() {
-    const raid = this.raid;
-    const box = $('#room-invite');
-    if (!raid || raid.offline || !raid.room) {
-      box.classList.add('hidden');
-      return;
-    }
+  // 다른 기기가 열 주소 (지금 모드로). 아직 모르면 서버에 묻고 null, 다른 기기가 들어올 수 없으면 null
+  inviteUrl() {
     if (this.inviteBase === undefined && !this.inviteLoading) {
       this.inviteLoading = true;
       this.loadInviteBase().finally(() => { this.inviteLoading = false; });
     }
-    if (!this.inviteBase) {
-      box.classList.add('hidden');
-      return;
-    }
+    if (!this.inviteBase) return null;
     const params = new URLSearchParams();
     params.set('mode', this.settings.variantId);
     const relay = this.settings.raidRelay || new URLSearchParams(location.search).get('relay');
     if (relay) params.set('relay', relay);
-    const url = `${this.inviteBase}?${params}`;
-    box.classList.remove('hidden');
-    if (url === this.inviteShown) return;
-    this.inviteShown = url;
-    $('#room-qr').innerHTML = qrSvg(url);
-    $('#room-url').textContent = url;
+    return `${this.inviteBase}?${params}`;
+  },
+
+  // QR 코드와 주소를 그린다 (같은 주소면 다시 그리지 않는다)
+  drawInvite(name, url) {
+    $(`#${name}-invite`).classList.toggle('hidden', !url);
+    if (!url || url === this.inviteShown[name]) return;
+    this.inviteShown[name] = url;
+    $(`#${name}-qr`).innerHTML = qrSvg(url);
+    $(`#${name}-url`).textContent = url;
+  },
+
+  renderTitleInvite() {
+    const rooms = this.isRaidMode() || this.isTrainMode();
+    $('#title-invite-hint').textContent = rooms ? '다른 기기에서 찍고, 시작한 뒤 방 번호를 넣으면 같이 해요' : '다른 기기에서 찍으면 이 모드로 열려요';
+    this.drawInvite('title', this.inviteUrl());
+  },
+
+  renderInvite() {
+    const raid = this.raid;
+    this.drawInvite('room', raid && !raid.offline && raid.room ? this.inviteUrl() : null);
   },
 
   // 초대 주소 복사 (다른 PC 에 붙여 넣게). 클립보드 API 는 보안 페이지(https, localhost)에서만 된다: 아니면 옛 방식으로
-  async copyInvite() {
-    const text = $('#room-url').textContent;
-    const button = $('#btn-copy-url');
+  async copyInvite(urlElement, button) {
+    const text = urlElement.textContent;
     let ok = false;
     try {
       await navigator.clipboard.writeText(text);
@@ -566,7 +577,7 @@ const App = {
     }
     button.textContent = ok ? '복사됨!' : '직접 골라 복사해 주세요';
     clearTimeout(this.copyTimer);
-    this.copyTimer = setTimeout(() => { button.textContent = '복사'; }, 1800);
+    this.copyTimer = setTimeout(() => { for (const copy of document.querySelectorAll('.invite-copy')) copy.textContent = '복사'; }, 1800);
   },
 
   // 레이드 연결을 돌린다 (매 프레임, 화면이 가려지면 타이머로)

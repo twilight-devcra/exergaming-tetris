@@ -24,15 +24,23 @@
   <!-- 대기 화면 -->
   <section id="screen-title" class="screen">
     <div class="card title-card">
-      <span class="eyebrow">실내 자전거 블록 퍼즐 · 가제</span>
-      <h1 class="logo">페달 블록</h1>
-      <p id="title-variant" class="variant-name"></p>
-      <button id="btn-start" class="big primary">시작</button>
-      <div class="pedal-row">
-        <span id="pedal-status" class="pedal-status">키보드로 입력 중</span>
-        <button id="btn-pedal" class="small">페달 연결</button>
+      <div class="title-main">
+        <span class="eyebrow">실내 자전거 블록 퍼즐 · 가제</span>
+        <h1 class="logo">페달 블록</h1>
+        <p id="title-variant" class="variant-name"></p>
+        <button id="btn-start" class="big primary">시작</button>
+        <div class="pedal-row">
+          <span id="pedal-status" class="pedal-status">키보드로 입력 중</span>
+          <button id="btn-pedal" class="small">페달 연결</button>
+        </div>
+        <button id="btn-settings" class="small ghost">설정</button>
       </div>
-      <button id="btn-settings" class="small ghost">설정</button>
+      <!-- 다른 기기가 열 주소 (방 번호는 없다: 늘 같은 주소) -->
+      <div id="title-invite" class="title-invite hidden">
+        <div id="title-qr" class="room-qr"></div>
+        <span id="title-invite-hint" class="quiet"></span>
+        <span class="room-url-row"><span id="title-url" class="room-url"></span><button id="btn-copy-title-url" class="small invite-copy">복사</button></span>
+      </div>
     </div>
   </section>
 
@@ -81,7 +89,7 @@
           <div id="room-qr" class="room-qr"></div>
           <div class="room-invite-text">
             <strong>휴대폰·태블릿 카메라로 찍고, 방 번호를 넣으면 들어와요</strong>
-            <span class="room-url-row"><span id="room-url" class="room-url"></span><button id="btn-copy-url" class="small">복사</button></span>
+            <span class="room-url-row"><span id="room-url" class="room-url"></span><button id="btn-copy-url" class="small invite-copy">복사</button></span>
             <span class="quiet">다른 PC 는 이 주소를 브라우저에 열면 돼요 · 같은 와이파이에 있어야 해요</span>
           </div>
         </div>

@@ -64,7 +64,15 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 .row.end { justify-content: flex-end; }
 
 /* 대기 화면 */
-.title-card { min-width: 480px; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; padding: 36px 44px 30px; }
+.title-card { display: flex; align-items: stretch; gap: 36px; padding: 36px 44px 30px; }
+.title-main { min-width: 392px; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+/* 다른 기기가 열 주소: 오른쪽에 (좁은 화면, 곧 그 주소로 들어온 휴대폰에서는 감춘다) */
+.title-invite { width: 200px; display: flex; flex-direction: column; justify-content: center; gap: 8px;
+  border-left: 1px solid var(--edge); padding-left: 36px; font-size: 14px; word-break: keep-all; }
+.title-invite.hidden { display: none; }
+.title-invite .room-qr { width: 200px; height: 200px; }
+.title-invite .room-url { font-size: 13px; }
+@media (max-width: 860px), (max-height: 480px) { .title-invite { display: none; } }
 .eyebrow { color: var(--accent); }
 .logo { font-size: 76px; line-height: 1.05; letter-spacing: -2px; font-style: italic; padding-right: 10px;
   background: linear-gradient(180deg, #ffffff 30%, #9fb3c4); -webkit-background-clip: text; background-clip: text; color: transparent;
