@@ -1,7 +1,7 @@
 // 마법사의 탑 연결: 레이드와 같은 중계 서버(relay/relay.js)를 거쳐 같은 방의 태블릿끼리 한 보드를 함께 쌓는다.
 // - 방장 태블릿이 심판(referee.js)과 시뮬레이션 팀원(봇)을 돌린다. 다른 태블릿은 자기 자리 하나(client.js)만 돌린다.
 // - 대기실: 방장이 탑과 봇 수를 정하고 0.5초마다 방 상태(lobby)를 알린다. 팀원은 1초마다 이름표(hello)를 보낸다.
-// - 출발: 방장이 자리를 정한다 (방장 = 0번, 들어온 차례대로, 남은 자리는 봇). 자리 번호가 곧 구역과 색이다.
+// - 출발: 방장이 자리를 정한다 (사람과 봇을 무작위로 섞는다). 자리 번호가 곧 구역과 색이다.
 // - 판 중 메시지는 FakeLink 와 같은 모양(post / attach / advance)의 NetLink 가 나른다. 받은 메시지는 다음 프레임에 전한다.
 // - 연결이 잠깐 끊기면 팀원은 심판에게 지금 보드를 다시 받는다 (client.needsSync / referee.sync).
 //   방장이 끊기면 판은 끝난다 (심판을 넘겨받지 않는다: 시험판).
@@ -178,6 +178,17 @@ export class TowerSession {
     return [...people, ...bots, ...extra];
   }
 
+  // 이름 바꾸기: 방장은 바로 알리고, 팀원은 다음 hello 를 곧 보낸다
+  setLabel(label) {
+    this.label = label;
+    if (this.isHost) {
+      this.refreshMembers();
+      this.broadcastLobby();
+    } else {
+      this.timers.hello = 0;
+    }
+  }
+
   levelName() {
     const level = LEVELS.find((item) => item.id === this.lobby.level);
     return level ? `${level.name} · ${level.distance} m` : '끝없는 탑';
@@ -209,9 +220,15 @@ export class TowerSession {
     this.refreshMembers();
     const people = this.lobby.members.slice(0, MAX_SEATS).map((member) => ({ id: member.id, name: member.label }));
     const bots = Array.from({ length: this.lobby.bots }, (_, index) => ({ id: `bot${index + 1}`, name: `시뮬레이션 ${index + 1}`, bot: true }));
+    // 자리(구역·색)는 판마다 무작위: 들어온 차례대로 늘 같은 줄에 서지 않게
+    const seats = [...people, ...bots];
+    for (let i = seats.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [seats[i], seats[j]] = [seats[j], seats[i]];
+    }
     const round = this.lobby.round + 1;
     this.lobby = { ...this.lobby, status: 'running', round,
-      start: { round, seats: [...people, ...bots], level: this.lobby.level, seed: Math.floor(Math.random() * 2e9), hazards: this.hazards, host: this.me } };
+      start: { round, seats, level: this.lobby.level, seed: Math.floor(Math.random() * 2e9), hazards: this.hazards, host: this.me } };
     this.broadcastLobby();
   }
 
