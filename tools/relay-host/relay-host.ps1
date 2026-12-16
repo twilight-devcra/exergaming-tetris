@@ -20,6 +20,7 @@ function Write-Log([string]$text) {
 
 function Start-Relay {
   $env:PORT = "$Port"
+  $env:HOST = '127.0.0.1' # 바깥(공유기·와이파이)에서는 못 들어오고, 이 PC 의 Tailscale Funnel 만 넘겨 준다
   $process = Start-Process -FilePath $node -ArgumentList 'relay/relay.js' -WorkingDirectory $Repo -NoNewWindow -PassThru `
     -RedirectStandardOutput (Join-Path $logDir 'relay.out.log') -RedirectStandardError (Join-Path $logDir 'relay.err.log')
   Write-Log "relay started (pid $($process.Id), $(git -C $Repo rev-parse --short HEAD))"

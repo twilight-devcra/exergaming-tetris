@@ -110,6 +110,8 @@
 [data-theme="chunky"] .room-code { margin-top: 8px; font-style: normal; color: var(--sun); -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; text-shadow: 0 5px 0 var(--ink); }
 [data-theme="chunky"] .room-members li { background: #f7f9fc; border: 3px solid var(--ink); border-radius: 14px; font-family: var(--hud-font); font-weight: 400; font-size: 17px; }
 [data-theme="chunky"] .room-members li.me { background: #e5fbe6; border-left-color: var(--ink); }
+[data-theme="chunky"] .open-room-list button { border-radius: 14px; }
+[data-theme="chunky"] .open-room-list button span { color: rgba(255, 255, 255, 0.9); -webkit-text-stroke: 0; font-weight: 400; }
 [data-theme="chunky"] .room-members li span { letter-spacing: 0; font-weight: 400; font-size: 13px; }
 [data-theme="chunky"] .room-difficulty .difficulty-value { font-weight: 400; }
 

@@ -8,6 +8,7 @@ import { Game } from '../js/game.js';
 import { RaidVariant } from '../js/variants/v6-raid.js';
 import { RaidSession } from '../js/raid/session.js';
 import { RAID } from '../js/raid/boss.js';
+import { RoomList } from '../js/room-list.js';
 
 const require = createRequire(import.meta.url);
 const { attachRelay } = require('../relay/relay.js');
@@ -55,6 +56,15 @@ bad.joinRoom('0000');
 await until(() => bad.status === 'error', 'wrong code is refused', 5);
 check(bad.error === 'no-room', 'joining a missing room reports no-room');
 
+// 방 목록: 대기 중인 방은 보이고 (방장 이름, 사람 수), 다른 모드의 목록에는 없다
+const roomList = new RoomList(url, 'raid').start();
+const towerList = new RoomList(url, 'tower').start();
+await until(() => roomList.rooms.some((room) => room.code === host.session.room && room.players === 3), 'room list shows the waiting room', 5, pumpLobby);
+const listed = roomList.rooms.find((room) => room.code === host.session.room);
+check(listed?.name === '방장' && listed?.detail.startsWith('난이도'), `room list: ${JSON.stringify(listed)}`);
+check(towerList.ready && towerList.rooms.length === 0, 'tower room list does not show raid rooms');
+towerList.stop();
+
 host.session.addBot();
 host.session.start();
 await until(() => tablets.every((tablet) => tablet.session.view?.status === 'running'), 'all tablets see the start', 5, pumpLobby);
@@ -62,6 +72,9 @@ for (const tablet of tablets) {
   tablet.game = new Game(RaidVariant, { targetRpm: 60, revolutionsPerPiece: 1.5, raid: tablet.session }, 100 + tablet.index);
 }
 check(true, 'raid started on all tablets');
+await until(() => !roomList.rooms.length, 'room list drops a room once its raid starts', 5, pumpLobby);
+check(true, 'room list: a running raid is not listed');
+roomList.stop();
 
 // 10배 빠르게: 실제 50ms 마다 0.05초짜리 걸음 10번
 let killedAt = null;

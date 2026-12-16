@@ -9,6 +9,7 @@ import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { TowerSession } from './bridge/net.js';
 import { qrSvg } from './qr.js';
+import { RoomList } from './room-list.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
   GRADE_BANDS, bandOf, gradeLabel, loadSettings, saveSettings, saveGame, updateGame, loadGames, clearGames,
@@ -123,6 +124,7 @@ const App = {
     this.state = state;
     const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
+    if (state !== 'lobby') this.stopRoomList();
     if (state === 'title') {
       $('#title-variant').textContent = variantById(this.settings.variantId).title;
       this.renderTitleInvite();
@@ -399,6 +401,12 @@ const App = {
       this.renderLobby();
     };
     $('#btn-raid-join').onclick = () => { this.newRaid().joinRoom(this.raidCode); this.renderLobby(); };
+    $('#open-room-list').onclick = (event) => {
+      const code = event.target.closest('[data-room]')?.dataset.room;
+      if (!code) return;
+      this.newRaid().joinRoom(code);
+      this.renderLobby();
+    };
     $('#btn-bot-add').onclick = () => { this.raid?.addBot(); this.renderLobby(); };
     $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
     $('#btn-raid-start').onclick = () => this.raid?.start();
@@ -485,6 +493,7 @@ const App = {
     error.textContent = raid?.status === 'connecting' ? '연결하는 중…' : raid?.status === 'error' ? RAID_ERRORS[raid.error] || '연결 오류' : '';
     error.style.color = raid?.status === 'connecting' ? 'var(--quiet)' : '';
     $('#btn-lobby-back').textContent = inRoom || raid?.status === 'connecting' ? '방 나가기' : '나가기';
+    this.renderRoomList(!inRoom && raid?.status !== 'connecting');
     if (!inRoom) return;
     $('#room-code').textContent = raid.offline ? '연습' : raid.room;
     this.renderInvite();
@@ -524,6 +533,34 @@ const App = {
     $('#btn-diff-down').disabled = running || level <= DIFFICULTY_MIN;
     $('#btn-diff-up').disabled = running || level >= DIFFICULTY_MAX;
     $('#room-wait').textContent = running ? '레이드가 진행 중이에요. 곧 합류해요!' : '방장이 출발하면 다 같이 시작해요.';
+  },
+
+  // 방 고르기 화면의 열린 방 목록 (판 중이 아닌 방). 보이는 동안만 중계에 묻는다
+  renderRoomList(visible) {
+    const url = relayUrlFor(this.settings.raidRelay);
+    const kind = this.isTrainMode() ? 'tower' : 'raid';
+    if (!visible || !url) {
+      this.stopRoomList();
+      $('#open-rooms').classList.add('hidden');
+      return;
+    }
+    if (!this.roomList || this.roomList.url !== url || this.roomList.kind !== kind) {
+      this.stopRoomList();
+      this.roomList = new RoomList(url, kind).start();
+    }
+    const list = this.roomList;
+    $('#open-rooms').classList.remove('hidden');
+    const html = !list.ready ? '<li class="quiet">방을 찾는 중…</li>'
+      : !list.rooms.length ? '<li class="quiet">지금 열린 방이 없어요. 새 방을 만들어 보세요!</li>'
+        : list.rooms.map((room) => `<li><button data-room="${escapeHtml(room.code)}"><strong>${escapeHtml(room.name || '방')}</strong>`
+          + `<span>${room.players}명 · ${escapeHtml(room.detail)} · ${escapeHtml(room.code)}</span></button></li>`).join('');
+    if (this.roomListHtml !== html) $('#open-room-list').innerHTML = html; // 0.25초마다 다시 그려도 누르는 중인 버튼이 바뀌지 않게
+    this.roomListHtml = html;
+  },
+
+  stopRoomList() {
+    this.roomList?.stop();
+    this.roomList = null;
   },
 
   // ---------- 방 초대 (QR 코드) ----------

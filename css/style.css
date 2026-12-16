@@ -112,7 +112,13 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 .lobby-card .eyebrow { color: var(--danger); }
 .lobby-options { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .lobby-option { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
-.lobby-option h3 { margin: 10px 0 2px; }
+.lobby-option h3, .open-rooms h3 { margin: 10px 0 2px; }
+.open-rooms { display: flex; flex-direction: column; gap: 8px; }
+.open-room-list { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-height: 150px; overflow-y: auto; }
+.open-room-list li.quiet { grid-column: 1 / -1; padding: 8px 0; }
+.open-room-list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; text-align: left; clip-path: none; }
+.open-room-list button span { font-size: 12px; color: var(--quiet); font-weight: 600; white-space: nowrap; }
+@media (max-width: 600px) { .open-room-list { grid-template-columns: 1fr; } }
 .raid-code { font-family: var(--hud-font); font-size: 40px; font-weight: 700; letter-spacing: 0.4em; text-align: center; padding: 4px 0 4px 0.4em;
   border: 1px solid var(--edge); background: #070b10; min-height: 1.4em; }
 .code-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }

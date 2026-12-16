@@ -120,6 +120,7 @@ export class TowerSession {
       this.room = message.room;
       this.action = { t: 'join', room: message.room, kind: 'tower' };
       this.connected = true;
+      this.sentInfo = null;
       this.status = 'in-room';
       this.reconnectDelay = 500;
       this.setMembers(message.host, message.members);
@@ -189,6 +190,15 @@ export class TowerSession {
     }
   }
 
+  // 방장: 방 고르기 화면의 목록에 보일 내용 (바뀌었을 때만). 오르는 중이면 목록에서 빠진다
+  sendRoomInfo() {
+    const info = { open: this.lobby.status !== 'running', name: this.label, players: this.lobby.members.length, detail: this.levelName() };
+    const text = JSON.stringify(info);
+    if (text === this.sentInfo) return;
+    this.sentInfo = text;
+    this.send({ t: 'info', ...info });
+  }
+
   levelName() {
     const level = LEVELS.find((item) => item.id === this.lobby.level);
     return level ? `${level.name} · ${level.distance} m` : '끝없는 탑';
@@ -253,6 +263,7 @@ export class TowerSession {
       this.refreshMembers();
       this.broadcastLobby();
     }
+    if (this.isHost && this.connected) this.sendRoomInfo();
     if (!this.isHost && this.hostId && this.timers.hello <= 0) {
       this.timers.hello = HELLO_SECONDS;
       this.sendTo(this.hostId, { type: 'hello', label: this.label });

@@ -158,6 +158,7 @@ export class RaidSession {
       this.room = message.room;
       this.action = { t: 'join', room: message.room, kind: 'raid' }; // 다시 연결하면 이 방으로
       this.connected = true;
+      this.sentInfo = null; // 방 목록 내용을 (방장이면) 다시 알린다
       this.status = 'in-room';
       this.reconnectDelay = 500;
       this.setMembers(message.host, message.members);
@@ -270,6 +271,16 @@ export class RaidSession {
     return this.view.order.map((id) => this.view.members[id]).filter(Boolean);
   }
 
+  // 방장: 방 고르기 화면의 목록에 보일 내용을 중계에 알린다 (바뀌었을 때만). 판 중이면 목록에서 빠진다
+  sendRoomInfo() {
+    const level = this.view?.difficulty ?? 3;
+    const info = { open: this.view?.status !== 'running', name: this.info.label, players: this.memberList().filter((member) => !member.bot).length, detail: `난이도 ${level}` };
+    const text = JSON.stringify(info);
+    if (text === this.sentInfo) return;
+    this.sentInfo = text;
+    this.send({ t: 'info', ...info });
+  }
+
   // ---------- 방장 조작 ----------
   setDifficulty(level) {
     if (!this.boss || this.boss.state.status === 'running') return;
@@ -313,6 +324,7 @@ export class RaidSession {
         this.sendTo(this.hostId, { type: 'report', info: this.info, state: this.freshReport(), events: this.unacked.slice(0, 200) });
       }
     }
+    if (!this.offline && this.isHost && this.connected) this.sendRoomInfo();
     if (!this.offline) {
       this.pingTimer -= deltaSeconds;
       if (this.pingTimer <= 0) {

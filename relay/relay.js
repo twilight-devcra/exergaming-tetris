@@ -7,6 +7,8 @@
 //                                      다른 모드의 방이거나, 아무도 없는 방에 처음 오는 사람이면 'no-room'
 //   { t: 'send', to, data }            to = member id 또는 '*' (나를 뺀 모두)
 //   { t: 'ping', at }                  → { t: 'pong', at }
+//   { t: 'info', open, name, players, detail }  방장만: 방 목록에 보일 내용. open = 판 중이 아니라 들어와도 된다
+//   { t: 'list', kind }                → { t: 'rooms', rooms: [{ code, name, players, detail }] }  열린 방 목록 (방에 없어도 된다)
 // 중계 → 클라이언트
 //   { t: 'welcome', room, host, members }   members = [{ id, connected }]
 //   { t: 'members', host, members }         누가 들어오고 나가거나 방장이 바뀌면
@@ -181,7 +183,7 @@ function handle(socket, text) {
   } else if (message.t === 'create' && memberId) {
     const code = rooms.size < MAX_ROOMS ? newRoomCode() : null;
     if (!code) return socket.send({ t: 'error', reason: 'room-full' });
-    const room = { code, kind: typeof message.kind === 'string' ? message.kind.slice(0, 20) : null, host: memberId, members: new Map(), hostTimer: null, idleTimer: null };
+    const room = { code, kind: typeof message.kind === 'string' ? message.kind.slice(0, 20) : null, host: memberId, members: new Map(), hostTimer: null, idleTimer: null, info: null };
     rooms.set(code, room);
     enter(room, memberId, socket);
   } else if (message.t === 'join' && memberId) {
@@ -194,6 +196,15 @@ function handle(socket, text) {
     if (!returning && ![...room.members.values()].some((member) => member.socket)) return socket.send({ t: 'error', reason: 'no-room' });
     if (!returning && room.members.size >= MAX_MEMBERS) return socket.send({ t: 'error', reason: 'room-full' });
     enter(room, memberId, socket);
+  } else if (message.t === 'info' && socket.room && socket.room.host === socket.member) {
+    socket.room.info = {
+      open: message.open === true,
+      name: String(message.name ?? '').slice(0, 40),
+      players: Math.max(0, Math.min(99, Math.floor(Number(message.players) || 0))),
+      detail: String(message.detail ?? '').slice(0, 40),
+    };
+  } else if (message.t === 'list') {
+    socket.send({ t: 'rooms', rooms: openRooms(typeof message.kind === 'string' ? message.kind : null) });
   } else if (message.t === 'send' && socket.room) {
     const room = socket.room;
     const out = JSON.stringify({ t: 'msg', from: socket.member, data: message.data });
@@ -233,6 +244,17 @@ function attachRelay(server) {
   return server;
 }
 
+// 방 목록: 방장이 연결되어 있고 열려 있다고 알린 방 (같은 모드만), 오래된 방 먼저
+function openRooms(kind) {
+  const list = [];
+  for (const room of rooms.values()) {
+    if (!room.info?.open || (kind && room.kind !== kind) || !room.members.get(room.host)?.socket) continue;
+    list.push({ code: room.code, name: room.info.name, players: room.info.players, detail: room.info.detail });
+    if (list.length >= 50) break;
+  }
+  return list;
+}
+
 // 지금 누군가 연결된 방 수 (relay-host 가 업데이트로 재시작해도 되는지 볼 때 쓴다)
 function liveRooms() {
   return [...rooms.values()].filter((room) => [...room.members.values()].some((member) => member.socket)).length;
@@ -243,9 +265,10 @@ module.exports = { attachRelay, liveRooms };
 if (require.main === module) {
   const http = require('http');
   const port = process.env.PORT || 8787;
+  const host = process.env.HOST || undefined; // relay-host 는 127.0.0.1 (Funnel 만 들어오게)
   const server = http.createServer((request, response) => {
     if (request.url === '/status') return response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }).end(JSON.stringify({ rooms: liveRooms() }));
     response.writeHead(200, { 'Content-Type': 'text/plain' }).end('raid relay');
   });
-  attachRelay(server).listen(port, () => console.log(`raid relay: ws://localhost:${port}`));
+  attachRelay(server).listen(port, host, () => console.log(`raid relay: ws://localhost:${port}`));
 }
