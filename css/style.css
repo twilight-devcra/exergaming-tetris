@@ -66,13 +66,6 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 /* 대기 화면 */
 .title-card { display: flex; align-items: stretch; gap: 36px; padding: 36px 44px 30px; }
 .title-main { min-width: 392px; display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-/* 다른 기기가 열 주소: 오른쪽에 (좁은 화면, 곧 그 주소로 들어온 휴대폰에서는 감춘다) */
-.title-invite { width: 200px; display: flex; flex-direction: column; justify-content: center; gap: 8px;
-  border-left: 1px solid var(--edge); padding-left: 36px; font-size: 14px; word-break: keep-all; }
-.title-invite.hidden { display: none; }
-.title-invite .room-qr { width: 200px; height: 200px; }
-.title-invite .room-url { font-size: 13px; }
-@media (max-width: 860px), (max-height: 480px) { .title-invite { display: none; } }
 .eyebrow { color: var(--accent); }
 .logo { font-size: 76px; line-height: 1.05; letter-spacing: -2px; font-style: italic; padding-right: 10px;
   background: linear-gradient(180deg, #ffffff 30%, #9fb3c4); -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -114,10 +107,13 @@ button.selected { background: var(--good) !important; border-color: var(--good) 
 .lobby-option { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 .lobby-option h3, .open-rooms h3 { margin: 10px 0 2px; }
 .open-rooms, .code-entry { display: flex; flex-direction: column; gap: 10px; }
+.mode-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.solo-modes { grid-template-columns: repeat(3, 1fr); }
+.lobby-option h3 small { font-size: 12px; font-weight: 600; margin-left: 6px; }
 .open-room-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 300px; overflow-y: auto; }
 .open-room-list li.quiet { padding: 8px 0; }
 .open-room-list button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; text-align: left; clip-path: none; }
-.open-room-list button span { font-size: 12px; color: var(--quiet); font-weight: 600; white-space: nowrap; }
+.open-room-list button span { font-size: 12px; color: var(--quiet); font-weight: 600; text-align: right; }
 .raid-code { font-family: var(--hud-font); font-size: 40px; font-weight: 700; letter-spacing: 0.4em; text-align: center; padding: 4px 0 4px 0.4em;
   border: 1px solid var(--edge); background: #070b10; min-height: 1.4em; }
 .code-pad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
@@ -270,13 +266,3 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .touch-setting { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .touch-setting .sim-presets { max-width: 360px; }
 
-/* 방 초대 QR 코드 */
-.room-invite { display: flex; align-items: center; gap: 16px; margin-top: 12px; }
-.room-invite.hidden { display: none; }
-.room-qr { width: 168px; height: 168px; flex: none; background: #fff; padding: 0; }
-.room-qr svg { width: 100%; height: 100%; display: block; }
-.room-invite-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.room-url { font-family: var(--hud-font); font-size: 15px; overflow-wrap: anywhere; color: var(--text);
-  -webkit-user-select: text; user-select: text; cursor: text; } /* 화면 전체는 고르기를 막아 두었다: 주소만 고를 수 있게 */
-.room-url-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.room-url-row button { padding: 4px 12px; font-size: 13px; }

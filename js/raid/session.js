@@ -105,6 +105,7 @@ export class RaidSession {
   leave() {
     this.wantOpen = false;
     clearTimeout(this.reconnectTimer);
+    this.send({ t: 'leave' }); // 끊김이 아니라 나감: 중계가 방에서 바로 뺀다
     if (this.socket) {
       this.socket.onclose = null;
       this.socket.close();
@@ -271,6 +272,15 @@ export class RaidSession {
     return this.view.order.map((id) => this.view.members[id]).filter(Boolean);
   }
 
+  // 방장: 대기실에서 중계 방에 더 없는 사람(나갔거나 오래 끊김)을 뺀다. 결과 화면에서는 그 사람 기록을 남겨 둔다
+  dropDeparted() {
+    if (this.boss.state.status !== 'lobby') return;
+    const present = new Set(this.relayMembers.map((member) => member.id));
+    for (const member of this.memberList()) {
+      if (!member.bot && member.id !== this.me && !present.has(member.id)) this.boss.removeMember(member.id);
+    }
+  }
+
   // 방장: 방 고르기 화면의 목록에 보일 내용을 중계에 알린다 (바뀌었을 때만). 판 중이면 목록에서 빠진다
   sendRoomInfo() {
     const level = this.view?.difficulty ?? 3;
@@ -324,7 +334,10 @@ export class RaidSession {
         this.sendTo(this.hostId, { type: 'report', info: this.info, state: this.freshReport(), events: this.unacked.slice(0, 200) });
       }
     }
-    if (!this.offline && this.isHost && this.connected) this.sendRoomInfo();
+    if (!this.offline && this.isHost && this.connected) {
+      this.dropDeparted();
+      this.sendRoomInfo();
+    }
     if (!this.offline) {
       this.pingTimer -= deltaSeconds;
       if (this.pingTimer <= 0) {

@@ -7,7 +7,7 @@ const path = require('path');
 const os = require('os');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const port = process.env.PORT || 5173;
-// 같은 와이파이의 휴대폰·태블릿이 열 주소: 이 PC 의 지금 IPv4 (가상 어댑터는 빼고, 사설 주소 먼저). 방 화면의 QR 코드가 쓴다
+// 같은 와이파이의 휴대폰·태블릿이 열 주소: 이 PC 의 지금 IPv4 (가상 어댑터는 빼고, 사설 주소 먼저). 시작할 때 찍어 준다
 function lanAddresses() {
   const skip = /vEthernet|VirtualBox|VMware|Hyper-V|Loopback|WSL|docker|Tailscale|ZeroTier|vpn|utun|bridge/i;
   const privateFirst = (address) => (/^(192\.168|10\.)/.test(address) ? 0 : /^172\.(1[6-9]|2\d|3[01])\./.test(address) ? 1 : 2);
@@ -19,10 +19,6 @@ function lanAddresses() {
 
 const server = http.createServer((request, response) => {
   const url = decodeURIComponent(request.url.split('?')[0]);
-  if (url === '/lan') {
-    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-    return response.end(JSON.stringify({ port: Number(port), addresses: lanAddresses() }));
-  }
   // GitHub Pages 처럼 폴더 주소(/, /app/)는 그 안의 index.html 을 연다
   const file = path.join(__dirname, url.endsWith('/') ? url + 'index.html' : url);
   if (!file.startsWith(__dirname)) return response.writeHead(403).end();

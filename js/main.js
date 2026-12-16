@@ -8,7 +8,6 @@ import { LEVELS, levelById } from './bridge/levels.js';
 import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { TowerSession } from './bridge/net.js';
-import { qrSvg } from './qr.js';
 import { RoomList } from './room-list.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
@@ -40,6 +39,8 @@ function saveDeviceName(name) {
 // 이름은 다른 태블릿의 화면에도 HTML 로 들어간다
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const AUTO_PRESETS = [0, 0.7, 1, 1.3];
+// 방 모드 (중계의 kind) ↔ 게임 방식
+const ROOM_MODES = { raid: { variant: 'v6e', name: '보스 레이드' }, tower: { variant: 'cb', name: '마법사의 탑' } };
 const RAID_ERRORS = {
   'no-relay': '중계 서버 주소가 없어요. 설정에서 레이드 중계 주소를 넣거나, 혼자 연습을 해 보세요.',
   'no-room': '그런 방이 없어요. 방 번호를 확인해 주세요.',
@@ -84,9 +85,6 @@ const App = {
   raidRound: null,       // 이 태블릿이 시작한 레이드 판 번호
   raidCode: '',          // 대기실에서 누르는 방 번호
   codeEntry: false,      // 방 번호 패드를 폈다 (아니면 열린 방 목록)
-  inviteBase: undefined, // 다른 기기가 열 이 페이지 주소 (localhost 로 열었으면 서버가 알려 준 이 PC 의 와이파이 주소). undefined = 아직 모름, null = 없음
-  inviteLoading: false,
-  inviteShown: {},       // 화면마다 지금 그려 둔 QR 코드의 주소 { title, room }
   raidTickAt: performance.now(),
   lobbyTimer: 0,
 
@@ -126,10 +124,6 @@ const App = {
     const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
     if (state !== 'lobby') this.stopRoomList();
-    if (state === 'title') {
-      $('#title-variant').textContent = variantById(this.settings.variantId).title;
-      this.renderTitleInvite();
-    }
     this.updateTouch();
   },
 
@@ -240,7 +234,6 @@ const App = {
     $('#btn-start').onclick = () => this.openLogin();
     $('#btn-pedal').onclick = () => this.pedalInput.toggleConnection();
     $('#btn-settings').onclick = () => this.openSettings();
-    $('#btn-copy-title-url').onclick = () => this.copyInvite($('#title-url'), $('#btn-copy-title-url'));
   },
 
   showPedalStatus(state, detail) {
@@ -312,15 +305,9 @@ const App = {
     const { grade, classNo, studentNo } = this.draft;
     if (!(grade && classNo && studentNo)) return;
     this.player = { grade, classNo, studentNo, name: SKIP_LOGIN ? deviceName() : null };
-    if (this.isRaidMode()) {
-      this.leaveRaid(); // 다른 학생이 타면 새로 방을 고른다
-      this.openLobby();
-    } else if (this.isTrainMode()) {
-      this.leaveRaid();
-      this.openLobby(); // 마법사의 탑: 방을 만들거나 들어가거나, 혼자 연습 (탑 고르기)
-    } else {
-      this.startCountdown();
-    }
+    // 늘 대기실로: 방을 만들 때 모드를 고르고, 들어가면 그 방의 모드, 혼자 하기는 거기서 고른다
+    this.leaveRaid(); // 다른 학생이 타면 새로 방을 고른다
+    this.openLobby();
   },
 
   // ---------- 마법사의 탑: 탑 고르기 ----------
@@ -380,6 +367,7 @@ const App = {
       button.textContent = key;
       button.onclick = () => {
         if (this.raidCode.length < 4) this.raidCode += key;
+        this.lobbyError = null;
         this.renderLobby();
       };
       pad.append(button);
@@ -391,17 +379,30 @@ const App = {
       this.renderLobby();
     };
     pad.append(erase);
-    $('#btn-raid-create').onclick = () => { this.newRaid().createRoom(); this.renderLobby(); };
-    $('#btn-raid-offline').onclick = () => {
-      if (this.isTrainMode()) {
-        this.leaveRaid();
-        this.openLevels(); // 마법사의 탑 혼자 연습: 지금까지처럼 탑을 고르고 봇 팀원과
-        return;
-      }
-      this.newRaid().startOffline();
+    $('#btn-raid-create').onclick = () => {
+      this.creating = !this.creating;
       this.renderLobby();
     };
-    $('#btn-raid-join').onclick = () => { this.newRaid().joinRoom(this.raidCode); this.renderLobby(); };
+    document.querySelectorAll('[data-create]').forEach((button) => {
+      button.onclick = () => {
+        this.setMode(button.dataset.create);
+        this.creating = false;
+        this.newRaid().createRoom();
+        this.renderLobby();
+      };
+    });
+    document.querySelectorAll('[data-solo]').forEach((button) => {
+      button.onclick = () => {
+        this.setMode(button.dataset.solo);
+        this.leaveRaid();
+        if (this.isTrainMode()) this.openLevels(); // 탑 연습: 탑을 고르고 봇 팀원과
+        else if (this.isRaidMode()) {
+          this.newRaid().startOffline(); // 레이드 연습: 대기실에서 봇을 넣고 출발
+          this.renderLobby();
+        } else this.startCountdown(); // 레이스
+      };
+    });
+    $('#btn-raid-join').onclick = () => this.joinByCode(this.raidCode);
     $('#btn-code-toggle').onclick = () => {
       this.codeEntry = !this.codeEntry;
       this.renderLobby();
@@ -409,13 +410,11 @@ const App = {
     $('#open-room-list').onclick = (event) => {
       const code = event.target.closest('[data-room]')?.dataset.room;
       if (!code) return;
-      this.newRaid().joinRoom(code);
-      this.renderLobby();
+      this.joinRoom(code, event.target.closest('[data-room]').dataset.kind);
     };
     $('#btn-bot-add').onclick = () => { this.raid?.addBot(); this.renderLobby(); };
     $('#btn-bot-remove').onclick = () => { this.raid?.removeBot(); this.renderLobby(); };
     $('#btn-raid-start').onclick = () => this.raid?.start();
-    $('#btn-copy-url').onclick = () => this.copyInvite($('#room-url'), $('#btn-copy-url'));
     // 이름 바꾸기 (방 안에서도: 방장에게 새 이름표가 간다)
     const nameInput = $('#name-input');
     nameInput.maxLength = NAME_MAX;
@@ -449,6 +448,38 @@ const App = {
     };
   },
 
+  // 게임 방식 (레이스 v3r / 레이드 v6e / 마법사의 탑 cb). 대기실에서 방을 만들거나 들어가거나 혼자 하기를 고를 때 정한다
+  setMode(variantId) {
+    if (this.settings.variantId === variantId) return;
+    this.settings.variantId = variantId;
+    saveSettings(this.settings);
+  },
+
+  // 방에 들어간다: 그 방의 모드로
+  joinRoom(code, kind) {
+    const mode = ROOM_MODES[kind];
+    if (mode) this.setMode(mode.variant);
+    this.lobbyError = null;
+    this.newRaid().joinRoom(code);
+    this.renderLobby();
+  },
+
+  // 방 번호로: 먼저 중계에 그 방의 모드를 묻는다 (방 목록에 없는 판 중인 방도)
+  async joinByCode(code) {
+    if (!this.roomList) return this.joinRoom(code, null); // 중계가 없다: 들어가기가 그 까닭을 알린다
+    this.lobbyError = 'looking';
+    this.renderLobby();
+    const kind = await this.roomList.lookup(code);
+    if (this.lobbyError !== 'looking') return; // 그사이 다른 것을 눌렀다
+    if (!ROOM_MODES[kind]) {
+      this.lobbyError = 'no-room';
+      this.raidCode = '';
+      this.renderLobby();
+      return;
+    }
+    this.joinRoom(code, kind);
+  },
+
   newRaid() {
     this.leaveRaid();
     if (this.isTrainMode()) {
@@ -473,6 +504,8 @@ const App = {
     this.editingName = false;
     this.raidCode = '';
     this.codeEntry = false;
+    this.creating = false;
+    this.lobbyError = null;
     this.show('lobby');
     this.renderLobby();
   },
@@ -486,8 +519,11 @@ const App = {
       raid.codeCleared = true;
       this.raidCode = '';
     }
-    $('#lobby-eyebrow').textContent = tower ? '마법사의 탑 · 협동' : '보스 레이드 · 협동';
-    $('#btn-raid-offline').textContent = tower ? '혼자 연습 (봇 팀원과, 연결 없이)' : '혼자 연습 (연결 없이)';
+    $('#lobby-eyebrow').textContent = !inRoom ? '방 고르기' : raid.offline ? '레이드 연습 · 혼자' : tower ? '마법사의 탑 · 협동' : '보스 레이드 · 협동';
+    $('#create-modes').classList.toggle('hidden', !this.creating);
+    $('#btn-raid-create').textContent = this.creating ? '방 만들기 취소' : '방 만들기';
+    $('#btn-raid-create').classList.toggle('primary', !this.creating);
+    $('#btn-raid-create').classList.toggle('ghost', this.creating);
     $('#lobby-player').textContent = this.player ? this.playerText() : '';
     $('#btn-name-edit').classList.toggle('hidden', !this.player?.name || this.editingName);
     $('#name-form').classList.toggle('hidden', !this.editingName);
@@ -496,8 +532,10 @@ const App = {
     $('#raid-code').textContent = this.raidCode.padEnd(4, '·');
     $('#btn-raid-join').disabled = this.raidCode.length !== 4;
     const error = $('#lobby-error');
-    error.textContent = raid?.status === 'connecting' ? '연결하는 중…' : raid?.status === 'error' ? RAID_ERRORS[raid.error] || '연결 오류' : '';
-    error.style.color = raid?.status === 'connecting' ? 'var(--quiet)' : '';
+    const waiting = raid?.status === 'connecting' || this.lobbyError === 'looking';
+    error.textContent = raid?.status === 'connecting' ? '연결하는 중…' : raid?.status === 'error' ? RAID_ERRORS[raid.error] || '연결 오류'
+      : this.lobbyError === 'looking' ? '방을 찾는 중…' : this.lobbyError ? RAID_ERRORS[this.lobbyError] : '';
+    error.style.color = waiting ? 'var(--quiet)' : '';
     $('#btn-lobby-back').textContent = inRoom || raid?.status === 'connecting' ? '방 나가기' : '나가기';
     // 중계 주소가 없으면 목록을 못 받으니 번호 패드만 (들어가기를 누르면 중계가 없다고 알린다)
     const relayKnown = !!relayUrlFor(this.settings.raidRelay);
@@ -505,10 +543,9 @@ const App = {
     $('#code-entry').classList.toggle('hidden', !codeEntry);
     $('#btn-code-toggle').classList.toggle('hidden', !relayKnown);
     $('#btn-code-toggle').textContent = codeEntry ? '열린 방 보기' : '방 번호로 들어가기';
-    this.renderRoomList(!inRoom && raid?.status !== 'connecting' && !codeEntry);
+    this.renderRoomList(!inRoom && raid?.status !== 'connecting', !codeEntry);
     if (!inRoom) return;
     $('#room-code').textContent = raid.offline ? '연습' : raid.room;
-    this.renderInvite();
     $('#room-link').textContent = raid.offline ? '연결 없이 이 태블릿 혼자 (시뮬레이션 팀원을 넣을 수 있어요)'
       : !raid.connected ? '다시 연결하는 중…'
         : `${raid.isHost ? '내가 방장' : '방장이 출발을 눌러요'}${raid.rtt !== null ? `  ·  핑 ${raid.rtt}ms` : ''}`;
@@ -548,24 +585,21 @@ const App = {
   },
 
   // 방 고르기 화면의 열린 방 목록 (판 중이 아닌 방). 보이는 동안만 중계에 묻는다
-  renderRoomList(visible) {
+  // active: 방 고르기 화면이라 중계에 붙어 있는다 (방 번호를 물을 때도 쓴다). shown: 목록이 보인다
+  renderRoomList(active, shown) {
     const url = relayUrlFor(this.settings.raidRelay);
-    const kind = this.isTrainMode() ? 'tower' : 'raid';
-    if (!visible || !url) {
+    if (!active || !url) this.stopRoomList();
+    else if (!this.roomList || this.roomList.url !== url) {
       this.stopRoomList();
-      $('#open-rooms').classList.add('hidden');
-      return;
+      this.roomList = new RoomList(url).start();
     }
-    if (!this.roomList || this.roomList.url !== url || this.roomList.kind !== kind) {
-      this.stopRoomList();
-      this.roomList = new RoomList(url, kind).start();
-    }
+    $('#open-rooms').classList.toggle('hidden', !this.roomList || !shown);
+    if (!this.roomList || !shown) return;
     const list = this.roomList;
-    $('#open-rooms').classList.remove('hidden');
     const html = !list.ready ? '<li class="quiet">방을 찾는 중…</li>'
       : !list.rooms.length ? '<li class="quiet">지금 열린 방이 없어요. 새 방을 만들어 보세요!</li>'
-        : list.rooms.map((room) => `<li><button data-room="${escapeHtml(room.code)}"><strong>${escapeHtml(room.name || '방')}</strong>`
-          + `<span>${room.players}명 · ${escapeHtml(room.detail)} · ${escapeHtml(room.code)}</span></button></li>`).join('');
+        : list.rooms.map((room) => `<li><button data-room="${escapeHtml(room.code)}" data-kind="${escapeHtml(room.kind)}"><strong>${escapeHtml(room.name || '방')}</strong>`
+          + `<span>${escapeHtml(ROOM_MODES[room.kind]?.name || '')} · ${room.players}명 · ${escapeHtml(room.detail)} · ${escapeHtml(room.code)}</span></button></li>`).join('');
     if (this.roomListHtml !== html) $('#open-room-list').innerHTML = html; // 0.25초마다 다시 그려도 누르는 중인 버튼이 바뀌지 않게
     this.roomListHtml = html;
   },
@@ -575,8 +609,8 @@ const App = {
     this.roomList = null;
   },
 
-  // ---------- 방 초대 (QR 코드) ----------
-  // 주소창의 ?mode=cb: QR 코드로 들어왔다. 모드를 맞춘다. 방 번호는 방 화면에서 직접 넣는다 (그래서 주소가 방마다 바뀌지 않는다)
+  // ---------- 예전 초대 주소 ----------
+  // 주소창의 ?mode=cb: 예전 QR 코드나 저장해 둔 주소로 들어왔다. 모드를 맞춘다 (지금은 대기실에서 방을 고르면 그 방의 모드)
   readInvite() {
     const params = new URLSearchParams(location.search);
     const mode = params.get('mode');
@@ -589,80 +623,6 @@ const App = {
     params.delete('room'); // 예전 QR 코드
     params.delete('mode');
     history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
-  },
-
-  // 다른 기기가 열 주소. localhost 로 열었으면 서버(/lan)에 이 PC 의 와이파이 주소를 묻는다 (IP 가 바뀌어도 따라간다)
-  async loadInviteBase() {
-    const local = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
-    let base = `${location.origin}${location.pathname}`;
-    if (local) {
-      try {
-        const lan = await (await fetch('/lan', { cache: 'no-store' })).json();
-        if (lan.addresses?.length) base = `${location.protocol}//${lan.addresses[0]}:${lan.port}${location.pathname}`;
-        else base = null; // 와이파이 주소가 없다: 다른 기기가 들어올 수 없다
-      } catch {
-        base = null;
-      }
-    }
-    this.inviteBase = base;
-    if (this.state === 'title') this.renderTitleInvite();
-    this.renderLobby();
-  },
-
-  // 다른 기기가 열 주소 (지금 모드로). 아직 모르면 서버에 묻고 null, 다른 기기가 들어올 수 없으면 null
-  inviteUrl() {
-    if (this.inviteBase === undefined && !this.inviteLoading) {
-      this.inviteLoading = true;
-      this.loadInviteBase().finally(() => { this.inviteLoading = false; });
-    }
-    if (!this.inviteBase) return null;
-    const params = new URLSearchParams();
-    params.set('mode', this.settings.variantId);
-    const relay = this.settings.raidRelay || new URLSearchParams(location.search).get('relay');
-    if (relay) params.set('relay', relay);
-    return `${this.inviteBase}?${params}`;
-  },
-
-  // QR 코드와 주소를 그린다 (같은 주소면 다시 그리지 않는다)
-  drawInvite(name, url) {
-    $(`#${name}-invite`).classList.toggle('hidden', !url);
-    if (!url || url === this.inviteShown[name]) return;
-    this.inviteShown[name] = url;
-    $(`#${name}-qr`).innerHTML = qrSvg(url);
-    $(`#${name}-url`).textContent = url;
-  },
-
-  renderTitleInvite() {
-    const rooms = this.isRaidMode() || this.isTrainMode();
-    $('#title-invite-hint').textContent = rooms ? '다른 기기에서 찍고, 시작한 뒤 방 번호를 넣으면 같이 해요' : '다른 기기에서 찍으면 이 모드로 열려요';
-    this.drawInvite('title', this.inviteUrl());
-  },
-
-  renderInvite() {
-    const raid = this.raid;
-    this.drawInvite('room', raid && !raid.offline && raid.room ? this.inviteUrl() : null);
-  },
-
-  // 초대 주소 복사 (다른 PC 에 붙여 넣게). 클립보드 API 는 보안 페이지(https, localhost)에서만 된다: 아니면 옛 방식으로
-  async copyInvite(urlElement, button) {
-    const text = urlElement.textContent;
-    let ok = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      ok = true;
-    } catch {
-      const area = document.createElement('textarea');
-      area.value = text;
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.append(area);
-      area.select();
-      try { ok = document.execCommand('copy'); } catch { ok = false; }
-      area.remove();
-    }
-    button.textContent = ok ? '복사됨!' : '직접 골라 복사해 주세요';
-    clearTimeout(this.copyTimer);
-    this.copyTimer = setTimeout(() => { for (const copy of document.querySelectorAll('.invite-copy')) copy.textContent = '복사'; }, 1800);
   },
 
   // 레이드 연결을 돌린다 (매 프레임, 화면이 가려지면 타이머로)
@@ -860,18 +820,6 @@ const App = {
 
   // ---------- 설정 ----------
   bindSettings() {
-    const options = $('#variant-options');
-    for (const VariantClass of VARIANTS) {
-      const button = document.createElement('button');
-      button.className = 'variant-option';
-      button.dataset.id = VariantClass.id;
-      button.innerHTML = `${VariantClass.title}<span>${VariantClass.howTo.join(' ')}</span>`;
-      button.onclick = () => {
-        this.settings.variantId = VariantClass.id;
-        this.saveAndRenderSettings();
-      };
-      options.append(button);
-    }
     const themeOptions = $('#theme-options');
     for (const theme of THEMES) {
       const button = document.createElement('button');
@@ -1029,8 +977,6 @@ const App = {
   },
 
   renderSettings() {
-    document.querySelectorAll('.variant-option').forEach((button) =>
-      button.classList.toggle('selected', button.dataset.id === this.settings.variantId));
     document.querySelectorAll('.theme-option').forEach((button) =>
       button.classList.toggle('selected', button.dataset.id === this.settings.theme));
     document.querySelectorAll('#band-rows input[type="number"]').forEach((input) => (input.value = this.settings.bands[input.dataset.band][input.dataset.field]));

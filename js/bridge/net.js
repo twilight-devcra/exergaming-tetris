@@ -67,6 +67,7 @@ export class TowerSession {
   leave() {
     this.wantOpen = false;
     clearTimeout(this.reconnectTimer);
+    this.send({ t: 'leave' }); // 끊김이 아니라 나감: 중계가 방에서 바로 뺀다
     if (this.socket) {
       this.socket.onclose = null;
       this.socket.close();

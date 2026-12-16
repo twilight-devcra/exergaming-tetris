@@ -273,6 +273,14 @@ export class RaidBoss {
     return id;
   }
 
+  // 대기실에서 방을 나간 사람을 뺀다 (판 중에는 빼지 않는다: 끊긴 사람으로 남아 몫이 빠진다)
+  removeMember(id) {
+    const state = this.state;
+    if (!state.members[id] || state.status === 'running') return;
+    delete state.members[id];
+    state.order = state.order.filter((candidate) => candidate !== id);
+  }
+
   removeBot() {
     const state = this.state;
     const id = [...state.order].reverse().find((candidate) => state.members[candidate].bot);

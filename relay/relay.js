@@ -5,20 +5,26 @@
 //   { t: 'create', member, kind }      방 만들기 (만든 사람이 방장). member = 태블릿이 정한 임의 id. kind = 'raid' | 'tower'
 //   { t: 'join', room, member, kind }  방 들어가기 (같은 member 로 다시 들어오면 이어서).
 //                                      다른 모드의 방이거나, 아무도 없는 방에 처음 오는 사람이면 'no-room'
+//   { t: 'leave' }                     방에서 나간다 (끊김과 달리 바로 빠진다. 방장이면 바로 넘긴다)
+//                                      다른 방을 만들거나 들어가도 앞의 방에서는 빠진다: 한 사람은 한 방에만
 //   { t: 'send', to, data }            to = member id 또는 '*' (나를 뺀 모두)
 //   { t: 'ping', at }                  → { t: 'pong', at }
 //   { t: 'info', open, name, players, detail }  방장만: 방 목록에 보일 내용. open = 판 중이 아니라 들어와도 된다
-//   { t: 'list', kind }                → { t: 'rooms', rooms: [{ code, name, players, detail }] }  열린 방 목록 (방에 없어도 된다)
+//   { t: 'list', kind }                → { t: 'rooms', rooms: [{ code, kind, name, players, detail }] }  열린 방 목록 (kind 가 없으면 모든 모드)
+//   { t: 'lookup', room }              → { t: 'lookup', room, kind }  그 번호의 방이 어떤 모드인지 (없으면 kind: null). 방 번호로 들어갈 때
 // 중계 → 클라이언트
 //   { t: 'welcome', room, host, members }   members = [{ id, connected }]
 //   { t: 'members', host, members }         누가 들어오고 나가거나 방장이 바뀌면
 //   { t: 'msg', from, data }
 //   { t: 'error', reason }                  'no-room' | 'room-full' | 'bad-message'
 // 방장 연결이 HOST_GRACE_MS 넘게 끊기면 가장 먼저 들어온 연결된 사람이 방장이 된다. 아무도 없는 방은 ROOM_IDLE_MS 뒤에 지운다.
+// 다른 사람이 연결되어 있는 방에서 MEMBER_GONE_MS 넘게 끊긴 사람은 빠진다 (새로 고치거나 창을 닫은 태블릿).
+// 모두 끊긴 방에서는 빼지 않는다: 와이파이가 다 같이 끊겼다 돌아와도 같은 방에 다시 들어간다.
 const crypto = require('crypto');
 
 const HOST_GRACE_MS = 4000;
 const ROOM_IDLE_MS = 10 * 60 * 1000;
+const MEMBER_GONE_MS = 30 * 1000;
 const MAX_MEMBERS = 30;
 const MAX_ROOMS = 2000;
 const MAX_MESSAGE_BYTES = 64 * 1024;
@@ -149,7 +155,8 @@ function enter(room, memberId, socket) {
     existing.socket.room = null; // 예전 연결은 조용히 닫는다 (같은 태블릿이 다시 들어옴)
     existing.socket.close();
   }
-  room.members.set(memberId, { id: memberId, socket, joinedAt: existing?.joinedAt ?? Date.now() });
+  if (socket.room && socket.room !== room) removeMember(socket.room, socket.member); // 이 연결이 있던 다른 방에서는 빠진다
+  room.members.set(memberId, { id: memberId, socket, joinedAt: existing?.joinedAt ?? Date.now(), goneAt: null });
   socket.room = room;
   socket.member = memberId;
   if (room.host === memberId) {
@@ -169,9 +176,44 @@ function leave(socket) {
   const member = room.members.get(socket.member);
   if (!member || member.socket !== socket) return;
   member.socket = null;
+  member.goneAt = Date.now();
   if (room.host === member.id) handOffLater(room);
   touchIdle(room);
   announce(room);
+}
+
+// 방에서 빼낸다 (나가기, 다른 방으로 옮기기, 오래 끊김). 방장이면 바로 넘기고, 아무도 안 남으면 방을 지운다
+function removeMember(room, memberId) {
+  const member = room.members.get(memberId);
+  if (!member) return;
+  room.members.delete(memberId);
+  if (member.socket?.room === room) member.socket.room = null;
+  if (!room.members.size) {
+    clearTimeout(room.hostTimer);
+    clearTimeout(room.idleTimer);
+    rooms.delete(room.code);
+    return;
+  }
+  if (room.host === memberId) {
+    const people = [...room.members.values()].sort((a, b) => (!!b.socket - !!a.socket) || a.joinedAt - b.joinedAt);
+    room.host = people[0].id;
+    clearTimeout(room.hostTimer);
+    room.hostTimer = null;
+    if (!room.members.get(room.host).socket) handOffLater(room); // 남은 사람이 모두 끊겨 있다: 먼저 돌아오는 사람에게
+  }
+  touchIdle(room);
+  announce(room);
+}
+
+// 다른 사람이 연결되어 있는 방에서 오래 끊긴 사람을 뺀다
+function pruneGone() {
+  const now = Date.now();
+  for (const room of [...rooms.values()]) {
+    if (![...room.members.values()].some((member) => member.socket)) continue;
+    for (const member of [...room.members.values()]) {
+      if (!member.socket && member.goneAt && now - member.goneAt > MEMBER_GONE_MS) removeMember(room, member.id);
+    }
+  }
 }
 
 function handle(socket, text) {
@@ -205,6 +247,12 @@ function handle(socket, text) {
     };
   } else if (message.t === 'list') {
     socket.send({ t: 'rooms', rooms: openRooms(typeof message.kind === 'string' ? message.kind : null) });
+  } else if (message.t === 'lookup') {
+    const room = rooms.get(String(message.room));
+    const joinable = room && [...room.members.values()].some((member) => member.socket);
+    socket.send({ t: 'lookup', room: String(message.room), kind: joinable ? room.kind : null });
+  } else if (message.t === 'leave') {
+    if (socket.room) removeMember(socket.room, socket.member);
   } else if (message.t === 'send' && socket.room) {
     const room = socket.room;
     const out = JSON.stringify({ t: 'msg', from: socket.member, data: message.data });
@@ -240,7 +288,9 @@ function attachRelay(server) {
     }
   }, 30000);
   sweep.unref();
-  server.on('close', () => clearInterval(sweep));
+  const prune = setInterval(pruneGone, 5000);
+  prune.unref();
+  server.on('close', () => { clearInterval(sweep); clearInterval(prune); });
   return server;
 }
 
@@ -249,7 +299,7 @@ function openRooms(kind) {
   const list = [];
   for (const room of rooms.values()) {
     if (!room.info?.open || (kind && room.kind !== kind) || !room.members.get(room.host)?.socket) continue;
-    list.push({ code: room.code, name: room.info.name, players: room.info.players, detail: room.info.detail });
+    list.push({ code: room.code, kind: room.kind, name: room.info.name, players: room.info.players, detail: room.info.detail });
     if (list.length >= 50) break;
   }
   return list;

@@ -64,6 +64,26 @@ const listed = roomList.rooms.find((room) => room.code === host.session.room);
 check(listed?.name === '방장' && listed?.detail.startsWith('난이도'), `room list: ${JSON.stringify(listed)}`);
 check(towerList.ready && towerList.rooms.length === 0, 'tower room list does not show raid rooms');
 towerList.stop();
+check(listed?.kind === 'raid', 'room list carries the room mode');
+check(await roomList.lookup(host.session.room) === 'raid' && await roomList.lookup('0000') === null, 'lookup tells a room code\'s mode, null for no room');
+
+// 한 사람은 한 방에만: 나가면 바로 빠지고, 다른 방을 만들면 앞의 방에서 빠진다
+const visitor = new RaidSession({ url, member: { label: '손님', grade: 5 } });
+const pumpAll = () => { pumpLobby(); visitor.update(TICK_MS / 1000); };
+visitor.joinRoom(host.session.room);
+await until(() => host.session.memberList().some((member) => member.label === '손님'), 'host sees the visitor', 5, pumpAll);
+visitor.leave();
+await until(() => !host.session.memberList().some((member) => member.label === '손님'), 'a member who leaves disappears from the host at once', 2, pumpAll);
+check(!host.session.relayMembers.some((member) => member.id === visitor.me), 'relay drops a member who leaves (not just marks them disconnected)');
+const mover = new RaidSession({ url, member: { label: '이사', grade: 5 } });
+const pumpMover = () => { pumpLobby(); mover.update(TICK_MS / 1000); };
+mover.joinRoom(host.session.room);
+await until(() => host.session.memberList().some((member) => member.label === '이사'), 'host sees the mover', 5, pumpMover);
+mover.leave();
+mover.createRoom(); // 같은 태블릿이 새 방을 만든다
+await until(() => mover.room && mover.room !== host.session.room && !host.session.memberList().some((member) => member.label === '이사'), 'moving to a new room leaves the old one', 5, pumpMover);
+check(true, 'one person is in one room at a time');
+mover.leave();
 
 host.session.addBot();
 host.session.start();
@@ -105,7 +125,10 @@ check(ackA && ackA.damage > 0, `host counted teammate A's damage (${Math.round(a
 
 // 방장이 사라진다
 host.alive = false;
-host.session.leave();
+// 나가기(leave)가 아니라 끊김: 중계에 알리지 않고 연결만 닫는다 (태블릿이 꺼졌다)
+host.session.wantOpen = false;
+host.session.socket.onclose = null;
+host.session.socket.close();
 const seqAtKill = Object.fromEntries([a, b].map((tablet) => [tablet.label, tablet.session.seq]));
 killedAt = Date.now();
 // 넘겨받는 동안은 실제 빠르기로 (중계가 4초를 기다린다: 10배로 돌리면 게임 속 40초가 되어 버린다)

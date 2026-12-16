@@ -27,19 +27,12 @@
       <div class="title-main">
         <span class="eyebrow">실내 자전거 블록 퍼즐 · 가제</span>
         <h1 class="logo">페달 블록</h1>
-        <p id="title-variant" class="variant-name"></p>
         <button id="btn-start" class="big primary">시작</button>
         <div class="pedal-row">
           <span id="pedal-status" class="pedal-status">키보드로 입력 중</span>
           <button id="btn-pedal" class="small">페달 연결</button>
         </div>
         <button id="btn-settings" class="small ghost">설정</button>
-      </div>
-      <!-- 다른 기기가 열 주소 (방 번호는 없다: 늘 같은 주소) -->
-      <div id="title-invite" class="title-invite hidden">
-        <div id="title-qr" class="room-qr"></div>
-        <span id="title-invite-hint" class="quiet"></span>
-        <span class="room-url-row"><span id="title-url" class="room-url"></span><button id="btn-copy-title-url" class="small invite-copy">복사</button></span>
       </div>
     </div>
   </section>
@@ -78,7 +71,17 @@
           <div class="lobby-option">
             <h3>새 방</h3>
             <button id="btn-raid-create" class="primary">방 만들기</button>
-            <button id="btn-raid-offline" class="small ghost">혼자 연습 (연결 없이)</button>
+            <!-- 방 만들기를 누르면 모드를 고른다 -->
+            <div id="create-modes" class="mode-buttons hidden">
+              <button data-create="v6e" class="primary">보스 레이드</button>
+              <button data-create="cb" class="primary">마법사의 탑</button>
+            </div>
+            <h3>혼자 하기 <small class="quiet">연결 없이</small></h3>
+            <div class="mode-buttons solo-modes">
+              <button data-solo="v3r" class="small ghost">레이스</button>
+              <button data-solo="v6e" class="small ghost">레이드 연습</button>
+              <button data-solo="cb" class="small ghost">탑 연습</button>
+            </div>
           </div>
           <div class="lobby-option">
             <!-- 열린 방을 눌러 들어간다. 방 번호(판 중인 방에 들어갈 때)는 접어 두었다가 편다 -->
@@ -100,14 +103,6 @@
         <div class="room-head">
           <div><span class="step-label">방 번호</span><div id="room-code" class="room-code"></div></div>
           <span id="room-link" class="room-link"></span>
-        </div>
-        <div id="room-invite" class="room-invite hidden">
-          <div id="room-qr" class="room-qr"></div>
-          <div class="room-invite-text">
-            <strong>휴대폰·태블릿 카메라로 찍고, 방 번호를 넣으면 들어와요</strong>
-            <span class="room-url-row"><span id="room-url" class="room-url"></span><button id="btn-copy-url" class="small invite-copy">복사</button></span>
-            <span class="quiet">다른 PC 는 이 주소를 브라우저에 열면 돼요 · 같은 와이파이에 있어야 해요</span>
-          </div>
         </div>
         <ul id="room-members" class="room-members"></ul>
         <div class="room-difficulty">
@@ -189,7 +184,6 @@
         <button data-tab="records">기록</button>
       </nav>
       <div class="settings-page" data-page="mode">
-        <div id="variant-options" class="variant-options"></div>
         <h3>화면 테마</h3>
         <div id="theme-options" class="variant-options"></div>
         <h3>마법사의 탑 (시험판: 연결 없이 이 태블릿에서 시뮬레이션 팀원과)</h3>
