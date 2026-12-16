@@ -127,6 +127,20 @@ function touchIdle(room) {
   if (!anyone) room.idleTimer = setTimeout(() => rooms.delete(room.code), ROOM_IDLE_MS);
 }
 
+// 방장이 HOST_GRACE_MS 안에 돌아오지 않으면 가장 먼저 들어온 연결된 사람에게 넘긴다
+function handOffLater(room) {
+  clearTimeout(room.hostTimer);
+  room.hostTimer = setTimeout(() => {
+    room.hostTimer = null;
+    if (room.members.get(room.host)?.socket) return;
+    const next = [...room.members.values()].filter((candidate) => candidate.socket).sort((a, b) => a.joinedAt - b.joinedAt)[0];
+    if (next) {
+      room.host = next.id;
+      announce(room);
+    }
+  }, HOST_GRACE_MS);
+}
+
 function enter(room, memberId, socket) {
   const existing = room.members.get(memberId);
   if (existing?.socket && existing.socket !== socket) {
@@ -136,7 +150,12 @@ function enter(room, memberId, socket) {
   room.members.set(memberId, { id: memberId, socket, joinedAt: existing?.joinedAt ?? Date.now() });
   socket.room = room;
   socket.member = memberId;
-  if (room.host === memberId) clearTimeout(room.hostTimer);
+  if (room.host === memberId) {
+    clearTimeout(room.hostTimer);
+    room.hostTimer = null;
+  } else if (!room.members.get(room.host)?.socket && !room.hostTimer) {
+    handOffLater(room); // 모두 끊겼던 방에 팀원이 먼저 돌아왔다: 방장을 기다렸다가 넘긴다
+  }
   touchIdle(room);
   socket.send({ t: 'welcome', room: room.code, host: room.host, members: memberList(room) });
   announce(room);
@@ -148,17 +167,7 @@ function leave(socket) {
   const member = room.members.get(socket.member);
   if (!member || member.socket !== socket) return;
   member.socket = null;
-  if (room.host === member.id) {
-    clearTimeout(room.hostTimer);
-    room.hostTimer = setTimeout(() => {
-      if (room.members.get(room.host)?.socket) return;
-      const next = [...room.members.values()].filter((candidate) => candidate.socket).sort((a, b) => a.joinedAt - b.joinedAt)[0];
-      if (next) {
-        room.host = next.id;
-        announce(room);
-      }
-    }, HOST_GRACE_MS);
-  }
+  if (room.host === member.id) handOffLater(room);
   touchIdle(room);
   announce(room);
 }
