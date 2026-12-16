@@ -467,6 +467,11 @@ const App = {
     const raid = this.raid;
     const inRoom = raid?.status === 'in-room';
     const tower = this.isTrainMode();
+    // 못 들어갔다: 방 번호를 비워서 바로 다시 넣게
+    if (raid?.status === 'error' && !raid.codeCleared) {
+      raid.codeCleared = true;
+      this.raidCode = '';
+    }
     $('#lobby-eyebrow').textContent = tower ? '마법사의 탑 · 협동' : '보스 레이드 · 협동';
     $('#btn-raid-offline').textContent = tower ? '혼자 연습 (봇 팀원과, 연결 없이)' : '혼자 연습 (연결 없이)';
     $('#lobby-player').textContent = this.player ? this.playerText() : '';
