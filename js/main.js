@@ -745,6 +745,11 @@ const App = {
     });
     $('#btn-again').onclick = () => (this.isRaidMode() || this.towerStart ? this.openLobby() : this.startCountdown());
     $('#btn-levels').onclick = () => this.openLevels();
+    // 혼자 한 판 (레이스, 연습) 뒤: 방 고르기 화면으로. 방 안에서 한 판은 다시 하기로 그 방에 돌아가 거기서 나간다
+    $('#btn-result-rooms').onclick = () => {
+      this.leaveRaid();
+      this.openLobby();
+    };
     $('#btn-next').onclick = () => {
       this.leaveRaid();
       this.openLogin();
@@ -763,6 +768,7 @@ const App = {
     $('#result-score').textContent = (isRaid ? '피해 ' : '') + record.score.toLocaleString('ko-KR') + (isRace || isBridge ? ' m' : '');
     const trainLevel = isBridge ? levelById(record.level) : null;
     $('#btn-levels').classList.toggle('hidden', !isBridge || !!record.networked);
+    $('#btn-result-rooms').classList.toggle('hidden', !!this.raid && !this.raid.offline);
     if (isBridge) $('#result-reason').textContent = `${trainLevel ? `${trainLevel.name} · ` : ''}${reasons[record.endReason] || ''} · ${record.teamSize}명이 함께 · 팀 줄 ${record.lines}`;
     if (trainLevel && record.arrived) {
       // 탑: 점수는 오른 시간과 별

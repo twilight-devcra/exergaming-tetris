@@ -11,7 +11,7 @@
 import { clamp } from './base.js';
 import { ConveyorSupply } from './v3c-conveyor.js';
 import { PieceSupply } from './v3-supply.js';
-import { THEME, FONTS, withAlpha } from '../draw.js';
+import { THEME, FONTS, LOOK, withAlpha } from '../draw.js';
 import { BOARD_WIDTH, BOARD_HEIGHT } from '../engine.js';
 import { weekStart, gradeLabel } from '../storage.js';
 
@@ -416,6 +416,8 @@ export class RaceSupply extends ConveyorSupply {
       context.globalAlpha = enter;
       painter.chamfer(x, cardY, columnWidth, cardHeight, unit * 0.35, rider.me ? withAlpha(THEME.accent, 0.16) : THEME.panel,
         rider.me || rider.rival ? color : THEME.panelEdge, rider.me || rider.rival ? 1.5 : 1);
+      // 블록 장난감: 바깥 테두리는 늘 남색이라 라이벌·나의 색은 안쪽 고리로
+      if (LOOK.shape === 'round' && (rider.me || rider.rival)) painter.roundRect(x + 4, cardY + 4, columnWidth - 8, cardHeight - 8, unit * 0.3, null, color, 2.5);
       if (rider.me && age < 0.6) {
         context.globalAlpha = 1 - age / 0.6;
         painter.chamfer(x - 3, cardY - 3, columnWidth + 6, cardHeight + 6, unit * 0.4, null, THEME.strong, 2);
@@ -453,7 +455,7 @@ export class RaceSupply extends ConveyorSupply {
       context.globalAlpha = 1;
     }
     const barY = y + unit * 2.8;
-    painter.bar({ x: left, y: barY, width, height: 3 }, t / RaceSupply.INTRO_SECONDS, THEME.accent);
+    painter.bar({ x: left, y: barY, width, height: LOOK.shape === 'round' ? unit * 0.3 : 3 }, t / RaceSupply.INTRO_SECONDS, THEME.accent);
     painter.label('Enter · 건너뛰기', left + width, barY + unit * 0.65, { align: 'right', size: 0.34 });
   }
 
@@ -611,7 +613,7 @@ export class RaceSupply extends ConveyorSupply {
     context.lineWidth = unit * 0.34;
     context.strokeRect(loop.x, loop.y, loop.width, loop.height);
     context.strokeStyle = withAlpha(edgeColor, 0.75);
-    context.lineWidth = 1;
+    context.lineWidth = LOOK.shape === 'round' ? 2 : 1;
     const half = unit * 0.17;
     context.strokeRect(loop.x - half, loop.y - half, loop.width + half * 2, loop.height + half * 2);
     context.strokeRect(loop.x + half, loop.y + half, loop.width - half * 2, loop.height - half * 2);
@@ -704,7 +706,7 @@ export class RaceSupply extends ConveyorSupply {
     const changeAge = this.placeChange ? now - this.placeChange.at : Infinity;
     const pulse = changeAge < 0.5 && this.placeChange.direction > 0 ? 1 + 0.5 * (1 - changeAge / 0.5) : 1;
     context.shadowColor = THEME.accent;
-    context.shadowBlur = unit * 0.5 * pulse;
+    context.shadowBlur = LOOK.glow ? unit * 0.5 * pulse : 0;
     dot(this.distance, unit * 0.27 * pulse, this.crash > 0 ? THEME.danger : THEME.accent, '#ffffff');
     context.shadowBlur = 0;
     this.drawTags(painter, loop, pulse);
@@ -763,7 +765,7 @@ export class RaceSupply extends ConveyorSupply {
       tag(x, y, words, ahead.rival ? ahead.color : THEME.silver, '#06090d');
     }
     context.shadowColor = THEME.accent;
-    context.shadowBlur = unit * 0.4 * pulse;
+    context.shadowBlur = LOOK.glow ? unit * 0.4 * pulse : 0;
     tag(myX, myY, myWords, this.crash > 0 ? THEME.danger : THEME.accent, '#06090d', pulse);
     context.shadowBlur = 0;
   }

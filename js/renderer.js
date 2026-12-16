@@ -1,7 +1,7 @@
 // 게임 화면 (캔버스). 가로 화면: 왼쪽(홀드·점수·알림 피드·플레이어 카드) | 보드 | 오른쪽(다음 블록·변형 패널)
 // 스타일: e스포츠 HUD (js/draw.js)
 import { BOARD_WIDTH, BOARD_HEIGHT, HIDDEN_ROWS, pieceCells } from './engine.js';
-import { Painter, PIECE_COLORS, THEME, FONTS, withAlpha } from './draw.js';
+import { Painter, PIECE_COLORS, THEME, FONTS, LOOK, withAlpha } from './draw.js';
 
 const SIDE_CELLS = 6.5;
 const GAP_CELLS = 0.75;
@@ -364,7 +364,7 @@ export class Renderer {
         context.strokeRect(cellX(piece.x + x) + 2.5, cellY(row) + 2.5, cell - 5, cell - 5);
       }
       context.shadowColor = withAlpha(color, 0.6);
-      context.shadowBlur = cell * 0.4;
+      context.shadowBlur = LOOK.glow ? cell * 0.4 : 0; // 클린 프로·블록 장난감은 빛 번짐 없음
       for (const [x, y] of cells) {
         const row = piece.y + y;
         painter.block(cellX(piece.x + x), cellY(row), cell, color);

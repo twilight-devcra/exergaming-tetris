@@ -95,7 +95,7 @@ const CANVAS_THEMES = {
         bgTop: '#5cbcff', bgBottom: '#b8ecff', sceneLine: '#ffffff', sceneMark: '#ffffff', boardFrame: '#ffffff',
         spawnShade: 'rgba(27,36,51,0.06)', spawnLine: 'rgba(27,36,51,0.3)', flash: '#ffd23f', line: 'rgba(27,36,51,0.18)',
         track: 'rgba(27,36,51,0.1)', faint: 'rgba(27,36,51,0.04)', scrim: '#eaf6ff', strong: '#1b2433', crowd: '#8a95a3', silver: '#8a95a3',
-        road: '#ffffff', rail: '#5a6680', hanger: 'rgba(27,36,51,0.35)', idle: 'rgba(27,36,51,0.3)',
+        road: '#46536e', rail: '#5a6680', hanger: 'rgba(27,36,51,0.35)', idle: 'rgba(27,36,51,0.3)',
         deepTop: '#5cbcff', deepBottom: '#b8ecff', skyTop: '#5cbcff', skyBottom: '#c9f0ff', hills: '#6ccf8a',
         chasmTop: '#2c7fe0', chasmBottom: '#1b4c99', rock: '#a0703f', rockTop: '#5fdc4a' },
       pieces: TOY_PIECES, fonts: { hud: TOY_FONT, body: TOY_FONT }, look: TOY_LOOK,
