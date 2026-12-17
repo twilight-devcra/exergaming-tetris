@@ -7,7 +7,7 @@ import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
 import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
 import {
-  BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, TEAM_FROM_SOLO, HAZARD_NAMES, HAZARD_TEST,
+  BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, HAZARD_NAMES, HAZARD_TEST,
   balanceSettings, measureBalance, recommendTower, hazardSummary, hazardSignature,
 } from './bridge/balance.js';
 import { serverTuning, fieldDefault } from './tuning.js'; // tuningId 는 위 boss.js 의 것 (같은 함수)
@@ -880,10 +880,12 @@ const App = {
           + `<td class="num">${signed(row.lost.mean)}초${error} <span class="why">(${row.count}번)</span></td>`
           + `<td class="num">${signed(row.holes.mean)}칸${holeError}</td><td class="num">${row.wipes.toFixed(2)}번</td><td class="why">${verdict(row)}</td></tr>`;
       }).join('');
-    $('#balance-hazard-note').textContent = `손해 = 위험 알림부터 끝나고 ${HAZARD_TEST.recover}초 뒤까지 한 일(지운 줄 + 구멍 없는 줄에 쌓은 칸)을,`
-      + ` 위험이 없던 ${Math.round(report.cleanSeconds)}초의 빠르기(분당 ${(report.cleanPace * 60).toFixed(1)}줄)와 견준 것이에요. 몇 초어치를 잃었는지로 보여요.`
-      + ' 구멍 = 그동안 늘어난 구멍, 비워짐 = 위험 한 번에 구역이 비워진 횟수. 위험 한 번의 손해는 ±15~20초씩 흔들려서 한 판(종류마다 3번)으로는 잘 가리지 못해요.'
-      + ' ± 가 줄어들 때까지 몇 판 더 해 주세요 (판정은 평균이 ± 의 두 배를 넘어야 내려요). 지금 서버의 위험 요소 값으로 잰 판만 모았어요. 혼자 할 때 안개는 보드 반쪽만 덮어요.';
+    $('#balance-hazard-note').innerHTML = [
+      `<b>손해</b>: 위험 하나로 잃은 시간. 위험 없을 때 빠르기(분당 ${(report.cleanPace * 60).toFixed(1)}줄)와 비교`,
+      `<b>구멍·비워짐</b>: 알림부터 끝나고 ${HAZARD_TEST.recover}초까지 늘어난 구멍, 비워진 구역`,
+      '<b>판정</b>: 평균이 ±의 두 배를 넘으면 내려요. 판을 더 하면 ±가 줄어요.',
+      '지금 서버 위험 값으로 잰 판만 모아요.',
+    ].map((text) => `<li>${text}</li>`).join('');
   },
 
   balanceAdvice() {
@@ -921,18 +923,19 @@ const App = {
     ].map(([label, value, note]) => `<div>${label}<b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`).join('');
 
     const warnings = [];
-    if (measure.seconds < BALANCE_MIN_SECONDS) warnings.push(`${Math.round(measure.seconds)}초만 했어요. 짧으면 추천이 많이 흔들려요.`);
-    if (measure.pedalRatio < 0.85 || measure.pedalRatio > 1.2) warnings.push(`페달이 목표의 ${Math.round(measure.pedalRatio * 100)}%였어요. 블록이 떨어지는 빠르기가 달라 결과가 달라져요.`);
-    if (!measure.lines) warnings.push('한 줄도 지우지 못했어요. 추천은 쌓아 둔 블록으로만 어림했어요.');
-    $('#balance-warning').textContent = warnings.join(' ');
+    if (measure.seconds < BALANCE_MIN_SECONDS) warnings.push(`${Math.round(measure.seconds)}초만 했어요: 추천이 거칠어요.`);
+    if (measure.pedalRatio < 0.85 || measure.pedalRatio > 1.2) warnings.push(`페달이 목표의 ${Math.round(measure.pedalRatio * 100)}%였어요: 낙하가 달라져요.`);
+    if (!measure.lines) warnings.push('지운 줄이 없어요: 쌓은 블록으로만 어림했어요.');
+    $('#balance-warning').innerHTML = warnings.map((text) => `<li>${text}</li>`).join('');
     $('#balance-warning').classList.toggle('hidden', !warnings.length);
 
     const perMinute = (value) => (value * 60).toFixed(1);
-    $('#balance-summary').innerHTML = `보통 학생은 혼자 분당 <b>${perMinute(numbers.averageSolo)}</b>계단, 팀으로는 분당 <b>${perMinute(numbers.averageTeam)}</b>계단쯤 쌓아요`
-      + ` (팀 = 혼자 × ${TEAM_FROM_SOLO}, 봇으로 잰 비율).`
-      + ` 물은 그 <b>${Math.round(numbers.pace * 100)}%</b>: 팀 분당 <b>${perMinute(advice.values.WALK_SPEED)}</b>계단, 혼자 연습 분당 ${perMinute(numbers.soloWater)}계단.`
-      + ` 처음 물까지 ${advice.values.START_PLANKS}계단 (아무것도 못 쌓으면 팀은 ${Math.round(numbers.waterSeconds)}초 뒤에 닿아요).`
-      + ' 2분 측정은 판마다 ±20%쯤 흔들려요: 두세 번 재 보면 좋아요.';
+    // 팀 빠르기 = 혼자 × TEAM_FROM_SOLO (봇으로 잰 비율, js/bridge/balance.js)
+    $('#balance-summary').innerHTML = [
+      ['보통 학생', `혼자 분당 <b>${perMinute(numbers.averageSolo)}</b>계단 · 팀 분당 <b>${perMinute(numbers.averageTeam)}</b>계단`],
+      ['추천 물 속도', `팀 분당 <b>${perMinute(advice.values.WALK_SPEED)}</b>계단 · 혼자 분당 ${perMinute(numbers.soloWater)}계단 (보통 학생의 ${Math.round(numbers.pace * 100)}%)`],
+      ['처음 물까지', `<b>${advice.values.START_PLANKS}</b>계단 (안 쌓으면 팀 ${Math.round(numbers.waterSeconds)}초)`],
+    ].map(([term, value]) => `<dt>${term}</dt><dd>${value}</dd>`).join('');
 
     const current = serverTuning().tower || {};
     const why = { measured: '측정', knob: '빠듯함', kept: '그대로' };

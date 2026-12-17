@@ -179,25 +179,28 @@
     <div class="card balance-card">
       <span class="eyebrow">밸런스 측정 · 마법사의 탑</span>
       <div id="balance-intro">
-        <h2>2분 동안 혼자 한 판 해 주세요</h2>
-        <p>계단을 쌓는 빠르기를 재요. 물은 차오르지 않고 마법사의 방해도 없으니, 끝까지 평소처럼 해 주세요.</p>
-        <p class="quiet">페달은 목표 속도로 밟아 주세요 (PC에서는 자동 페달 100%). 블록이 떨어지는 빠르기가 페달을 따라가서, 다르게 밟으면 결과도 달라져요.</p>
-        <p class="quiet">끝나면 두 가지를 골라요: 보통 학생과 비교한 내 실력, 판을 얼마나 빠듯하게 할지. 그에 맞춰 관리 화면의 탑 값을 추천해요.</p>
-        <p class="quiet"><b>위험 요소 측정</b>은 4분 30초예요. 처음 20초 뒤로 28초마다 안개 → 괴상한 조각 → 바위를 세 번씩 겪어요. 위험마다 몇 초어치 손해인지, 구멍을 몇 개 만들었는지 재고, 이 기기에서 잰 모든 판을 모아 보여 줘요.</p>
-        <div class="row">
-          <button id="btn-balance-start" class="primary">기본 측정 (2분)</button>
-          <button id="btn-balance-hazards">위험 요소 측정 (4분 30초)</button>
-          <button id="btn-balance-exit" class="ghost">나가기</button>
+        <h2>무엇을 잴까요?</h2>
+        <div class="balance-options">
+          <button id="btn-balance-start" class="balance-option"><span class="option-time">2분</span><span class="option-name">기본 측정</span>
+            <span class="option-note">계단 쌓는 빠르기 → 탑 값 추천</span></button>
+          <button id="btn-balance-hazards" class="balance-option"><span class="option-time">4분 30초</span><span class="option-name">위험 요소 측정</span>
+            <span class="option-note">안개·괴상한 조각·바위를 3번씩 → 위험마다 손해</span></button>
         </div>
+        <ul class="balance-list">
+          <li>혼자 해요. 물은 차오르지 않아요.</li>
+          <li>페달은 목표 속도로 (PC: 자동 페달 100%)</li>
+          <li>끝나면 내 실력과 빠듯함을 골라 추천값을 받아요.</li>
+        </ul>
+        <div class="row end"><button id="btn-balance-exit" class="ghost">나가기</button></div>
       </div>
       <div id="balance-result" class="hidden">
         <h2>측정 결과</h2>
-        <p id="balance-warning" class="balance-warning hidden"></p>
+        <ul id="balance-warning" class="balance-list balance-warning hidden"></ul>
         <div id="balance-stats" class="result-detail"></div>
         <div id="balance-hazards" class="hidden">
           <h3>위험 요소별 효과</h3>
           <table id="balance-hazard-table" class="balance-table"></table>
-          <p id="balance-hazard-note" class="quiet small-text"></p>
+          <ul id="balance-hazard-note" class="balance-list"></ul>
           <div class="row end"><button id="btn-balance-hazard-clear" class="ghost small">위험 측정 기록 지우기</button></div>
           <h3>추천 값</h3>
         </div>
@@ -207,7 +210,8 @@
           <label class="balance-knob"><span>판을 얼마나 빠듯하게 할까요?</span>
             <input id="balance-tight" type="range" min="0" max="4" step="1"><b id="balance-tight-label"></b></label>
         </div>
-        <p id="balance-summary" class="balance-summary"></p>
+        <dl id="balance-summary" class="balance-facts"></dl>
+        <p class="quiet small-text">2분 측정은 판마다 ±20% 흔들려요. 두세 번 재 보세요.</p>
         <table id="balance-table" class="balance-table"></table>
         <p id="balance-message" class="quiet small-text"></p>
         <div class="row">

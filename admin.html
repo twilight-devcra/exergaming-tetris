@@ -235,7 +235,7 @@
       card.innerHTML = `<div class="card-head"><h2>${mode.title}</h2><span>`
         + (mode.balance ? '<button type="button" data-balance>테스트 플레이로 추천값 구하기</button> ' : '')
         + `<button type="button" class="link" data-reset-mode="${mode.id}">모두 기본값으로</button></span></div>`
-        + (mode.balance ? '<p class="small quiet">2분 동안 혼자 한 판 하고, 내 실력과 원하는 빠듯함을 고르면 이 값들을 추천해요. 추천값은 여기로 돌아와 저장하기 전까지 적용되지 않아요.</p>' : '');
+        + (mode.balance ? '<p class="small quiet">혼자 2분 해 보고 추천값을 받아요. 여기서 저장해야 적용돼요.</p>' : '');
       let summary = null;
       for (const field of mode.schema) {
         if (field.group) {

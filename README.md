@@ -129,7 +129,7 @@ Everyone plays on one wide board: 6 columns per player (36 for 6 players, at lea
 **Playing together over the network** (`js/bridge/net.js`). Rooms are made, listed and joined on the same room screen as the raid, through the same relay. 탑 연습 (under 혼자 하기) goes to the tower screen to play on one tablet with bots as before. The host picks the tower with − / + and adds simulated teammates for the empty seats (6 seats in all; anyone past 6 waits for the next game). On 출발 the host fixes the seats: the host is seat 1, the others follow in the order they joined, then the bots. A seat is a zone and a color. The host's tablet runs the referee and the bots; every other tablet runs only its own seat and sees the rest as falling pieces and landed blocks. Messages go through `NetLink`, which has `FakeLink`'s shape: `'*'` reaches everyone, `'ref'` reaches the host. A teammate tablet asks the referee for the whole board again (`sync`) after it reconnects, when a numbered step has been missing for 1 s, or when one of its pieces has gone unconfirmed for 3 s; the referee answers with the board and the piece numbers it has placed, and the tablet resends the pieces the referee never got, exactly as first sent (the referee ignores a piece number it has already placed). The referee, bots and network keep running while the host pauses or its window is hidden. **Not handled yet:** if the host's tablet drops out for 6 s, or the relay names a new host, the game ends for everyone (`host-lost`): the referee doesn't move to another tablet. A teammate who leaves mid-game leaves their zone unplayed. Nobody can join a game in progress. `node tools/tower-net-test.mjs [tower 1–5, default endless]` runs a relay with a host, two teammates and one host bot, all played by bots at about 10× speed; it cuts one teammate's connection and drops another's messages for 6 s, and checks that every board matches the referee's throughout and that all tablets end the same way.
 
 **Hazards are the difficulty curve** (prototype), and they break the habit of just playing your own lane. The referee sends the first hazard about 20 s in and warns everyone 3 s ahead: the target zone blinks with a countdown, and a callout says who gets what. Over the first 5 minutes the gap between hazards shrinks from 22–32 s to 8–12 s, and fog grows from 14 s × 9 rows to 20 s × 13 rows. Every 3 minutes one more player is hit at once (1, then 2 from 3:00, 3 from 6:00, …), always sparing at least one player, so there's no ceiling. Players hit together get the same kind of hazard and share one callout ("1·3번에게 안개"). The referee avoids the players it just hit when it can. The curve is `hazardPlan()` in `js/bridge/rules.js`.
-- **안개 (fog):** for 14–20 s, the bottom 9–13 rows of the target's zone are hidden under an opaque cloud **on that player's tablet only** (playing alone, where the zone is the whole board, only the left or right half, picked at random by the referee as `cols`: fogging the whole board left nothing to play), including their own falling piece and landing preview once inside it. Teammates see a light haze and "안개 · N번은 안 보여요", so they can call out what's under it. A fogged bot plans from what it can see (fogged cells look empty), so it moves to its neighbors' lanes instead of guessing.
+- **안개 (fog):** for 14–20 s, the bottom 9–13 rows of the target's zone are hidden under an opaque cloud **on that player's tablet only** (solo: only a random left or right half, `cols`, since the whole board left nothing to play), including their own falling piece and landing preview once inside it. Teammates see a light haze and "안개 · N번은 안 보여요", so they can call out what's under it. A fogged bot plans from what it can see (fogged cells look empty), so it moves to its neighbors' lanes instead of guessing.
 - **괴상한 조각 (weird piece):** the target's next piece becomes one of six big odd shapes (plus, U, W-steps, hollow ring, long hook, 7-cell T; `WEIRD_TYPES` in `js/engine.js`). They never come from the 7-bag, can't be held, and rotate with simple side-and-up kicks.
 - **바위 (rock), board-wide:** rocks don't pick a player. A wave hangs several small lumpy stones (3–4 connected cells each, at most 3 × 3; they were 5–6 until playtests found rocks the hardest hazard by far, from the referee's shape grower `rockShape()`) scattered across the top of the whole board with at least one free column between them, so they often straddle lane boundaries (`rockCluster()`). The count grows with the hazard strength and the board's width: 1.5 → 3, plus 0.5 → 0.9 per extra 6 columns (`ROCK_BASE`, `ROCK_PER_ZONE`), rounded. In endless that's 2 → 4 rocks for 1–2 players, 3 → 6 for 4 and 4 → 8 for 6 over the 5-minute ramp; on a tower the count follows its height ramp instead (for example 4 → 6 on 바위 탑 and 4 → 8 on 마법사의 성 for 6 players). A narrow board takes only as many as fit. They hang for 8 s, so everyone can shape the board for them: they collide with nothing, shake harder in their last 2 s, show a countdown, and draw dashed outlines where they will land. The outlines account for the drop order, so a rock that will land on an earlier one is shown on top of it. Then they drop one by one in random order, 0.25 s apart, at 30 rows/s, and stick where they stop. Their cells count toward line clears like any others (a line they complete gives steps too), and they can bury holes or, landing high, fill the spawn rows and wipe a zone. Each is drawn as one stone with highlighted edges and cracks, not as blocks. The referee does the drops and sends one `rock` op per rock; tablets animate the falls locally. Everyone gets the same callout, "바위 N개!"
 
@@ -145,42 +145,59 @@ Difficulty values that apply to everyone on one relay, edited on a web page: `ad
 
 **How the values travel.** Saving sends `{ t: 'admin', op: 'set' }` to the relay, which stores the values in `.relay/tuning.json` (only values that differ from the defaults, kept across restarts and the relay host's `git reset`) and sends `{ t: 'tuning', values }` to every connected device. Each device also gets the values as soon as it connects (the room screen's list connection is enough) and keeps the last ones in localStorage (`pedalblocks.serverTuning`, `js/tuning.js`). Every value is clamped to the range in the schema on the tablet. **A game never changes once it starts.** The tower host puts its values into the start message (`start.tuning`), and every tablet resets `BRIDGE` to the defaults and applies them before building the board (`applyTowerTuning()`), so everyone in a room plays the same rules even if a tablet missed an update. 혼자 연습 uses the last values the device received. The tools (`bridge-sim`, `tower-net-test`) run on the defaults, or on `settings.towerTuning` when a test sets it. Above the controls, the page shows the water speed per minute for a team and for one player. It also shows how many devices are connected and every room with its mode, people, and whether it is waiting or playing, refreshed every 5 s. Changes not yet saved are marked in orange, and values that differ from the default in blue.
 
-**Balance test (밸런스 측정): values from a short test play.** The tower card's **테스트 플레이로 추천값 구하기** button stores the saved server values on the device and opens `index.html?balance` (the kids' menus don't show it). The game is a 2-minute solo 마법사의 탑 on the 10-wide board with no bots, no latency, no hazards, and water that never rises, so the run always lasts the full time. It measures only how fast you build steps. The HUD shows the time left instead of 물까지. Pedal at target (auto-pedal 100% on a PC), because the fall speed follows the pedal. The run isn't saved to the game records. The result screen shows the stats: pieces, lines (by 1–4 at once), steps, time to the first step, steps per minute, average pedal, zone wipes, and the final stack's height and holes. It warns if the run was under 60 s, the pedal was outside 85–120% of target, or no line was cleared. It also has two knobs, kept in localStorage:
-- **보통 학생과 비교하면 내 실력은?** ×0.6 to ×3. Your pace ÷ this is the average student's pace.
-- **판을 얼마나 빠듯하게 할까요?** Five steps from 아주 여유 있게 to 아주 빠듯하게.
+### Balance test (밸런스 측정)
 
-Every admin value gets a recommendation, labelled 측정, 빠듯함 or 그대로, and the table updates as the knobs move (`js/bridge/balance.js`):
-- **Pace.** Steps per second, counting cells left in rows without a covered hole at their value per line, so a run that ends mid-quad isn't penalised.
-- **Water speed (`WALK_SPEED`)** = average solo pace × `TEAM_FROM_SOLO` (1.17) × the tightness's share (55 / 70 / 82 / 92 / 102%). `TEAM_FROM_SOLO` is the bots' team pace (teams of 2–6, hazards at default) over their solo pace measured the same way. Without hazards teams build about 1.5× the solo pace (10/6 in theory), and hazards take that down to about 1.18×; teams of 2–3 are well below it and 4–6 above. `node tools/balance-sim.mjs calibrate` measures it again after rule changes.
-- **Start distance** = the average student's time to the first step × a cushion (2.2× → 1.05×) at the recommended speed.
-- **The speed-up when far ahead and the top speed** keep the defaults' ratios to the water speed.
-- **Grace** goes from 5 s to 2 s.
-- **Hazards** are the defaults × the tightness. Times go from ×1.4 to ×0.8, strength (fog length and rows, rock counts) from ×0.7 to ×1.2, and 보통 is the defaults. Hazards aren't measured: four or five in 2 minutes vary too much by luck.
-- **Steps per line, the empty cells allowed, falling speed and the weird-piece notice** stay at the current server values, since the run was measured on them.
+A short solo test play that recommends the tower values. Code: `js/bridge/balance.js`.
 
-A bot measured this way builds about 5–6 steps a minute. At 보통/보통 that gives a water speed of about 0.075 (the default is 0.10). Repeated 2-minute runs vary by about ±20%, so the screen suggests measuring two or three times.
+- **Open it:** the tower card's **테스트 플레이로 추천값 구하기** button. It stores the saved server values on the device and opens `index.html?balance`. Kids' menus don't show it.
+- **Two tests:**
+  - **기본 측정** (2 min): measures how fast you build steps.
+  - **위험 요소 측정** (4 min 30 s): measures what each hazard costs (see below).
+- **Both:** solo, 10-wide board, no bots, no latency, water never rises, not saved to game records. Pedal at target, because fall speed follows the pedal (auto-pedal 100% on a PC).
+- **Result screen:** run stats, then warnings if the run was under 60 s, the pedal was outside 85–120%, or no line was cleared.
+- **Knobs** (kept on the device):
+  - **실력:** ×0.6 to ×3 the average student. Your pace ÷ this = the average pace.
+  - **빠듯함:** five steps, 아주 여유 있게 to 아주 빠듯하게.
 
-The screen's buttons:
-- **관리 화면에 넣기** opens `admin.html#suggest=…`, which loads the values as unsaved changes (orange) after the key is accepted. Nothing changes until 저장하고 적용.
-- **값 복사** copies the list and the JSON.
-- **다시 측정** plays another run.
-- **나가기** goes to the title screen.
+**How each value is set.** The table updates as the knobs move.
 
-**Hazard test (위험 요소 측정, 4 min 30 s).** The second button on the intro screen. It's the same solo run, but after 20 hazard-free seconds the referee sends a fixed schedule instead of random hazards: fog → weird piece → rocks, every 28 s, three of each (`HAZARD_TEST`, referee `schedule`). Strength is the start of the ramp (`hazardPlan(0)`) with the server's hazard values. Every 0.5 s the game records the board. A hazard's **cost** compares the work done from its warning until 6 s after it ends with the pace in the hazard-free stretches. Work = lines cleared + my cells in rows without a covered hole ÷ 10. Steps come in lumps, such as 8 for a quad, and are too jumpy over 20 s. Counting placed cells alone barely moves, because the pedal fixes the fall speed. Stretches with a zone wipe are left out of the baseline. The cost is shown as **seconds of building lost**, together with **holes added** and **zone wipes**.
+| Value | Rule |
+| --- | --- |
+| Water speed | Average solo pace × `TEAM_FROM_SOLO` (1.17) × 55–102% by tightness |
+| Start distance | Average time to the first step × 2.2–1.05 cushion |
+| Speed-up when ahead, top speed | Same ratio to water speed as the defaults |
+| Grace | 5 s → 2 s by tightness |
+| Hazards | Defaults × tightness: times ×1.4 → ×0.8, strength ×0.7 → ×1.2 (보통 = defaults) |
+| Steps per line, gaps, fall speed, weird notice | Current server values (the run used them) |
 
-One hazard's cost varies by ±14–20 s, so one run (3 of each) can't tell the kinds apart. Every event is saved on the device (`pedalblocks.hazardEvents`, up to 600), tagged with the server's hazard values at the time. The table pools all runs with the current values and shows mean ± standard error and a verdict, which needs the mean to exceed twice the error. **위험 측정 기록 지우기** clears the saved events. The recommendations still work in this mode and use the hazard-free pace.
+- **Pace:** steps per second. Cells in rows with no covered hole count too, so a run that ends mid-quad isn't penalised.
+- **`TEAM_FROM_SOLO`:** bot team pace (teams of 2–6, default hazards) ÷ bot solo pace, measured the same way. Re-measure it after rule changes with `node tools/balance-sim.mjs calibrate`.
+- **Noise:** a 2-minute run varies by about ±20%. A bot gets about 0.075 water at 보통/보통 (the default is 0.10).
 
-Measured with the bot over 48 events per kind:
+**Buttons:**
+- **관리 화면에 넣기:** opens `admin.html#suggest=…` with the values as unsaved (orange) changes. Nothing applies until 저장하고 적용.
+- **값 복사:** copies the list and the JSON.
+- **다시 측정 / 다른 측정 / 나가기:** run the same test again, go back to the test choice, or go to the title screen.
 
-| Hazard | Building lost | Holes added |
+### Hazard test (위험 요소 측정)
+
+- **Schedule:** 20 s without hazards, then fog → weird piece → rocks every 28 s, three of each (`HAZARD_TEST`). Strength is the start of the ramp, with the server's hazard values.
+- **Cost of one hazard:** the work done from its warning until 6 s after it ends, compared with the hazard-free pace, shown as seconds lost. Work = lines cleared + cells in rows with no covered hole ÷ 10. Steps are too lumpy over 20 s, and placed cells hardly change because the pedal sets the fall speed. Stretches with a zone wipe are left out of the baseline.
+- **Also shown:** holes added and zone wipes.
+- **Pooling:** one hazard varies by ±14–20 s, so one run can't separate the kinds. Every hazard is saved on the device (`pedalblocks.hazardEvents`, last 600) with the server's hazard values. The table pools runs with the current values and shows mean ± error. A verdict needs the mean to exceed twice the error. **위험 측정 기록 지우기** clears the saved runs.
+- **Recommendations:** still shown, using the hazard-free pace.
+
+Bot, 48 hazards of each kind:
+
+| Hazard | Time lost | Holes added |
 | --- | --- | --- |
 | Rocks | 9 ± 2 s | 1.6 |
 | Fog (half board) | −3 ± 2.5 s | 0.9 |
 | Weird piece | 2 ± 3 s | 0.1 |
 
-So for the bot only rocks are clearly effective. A person who can't remember what's under the fog will differ, which is what the test is for.
+Only rocks clearly cost the bot anything. Real players forget what's under the fog, so expect them to differ.
 
-`node tools/balance-sim.mjs [runs] [skill 0–6] [tightness 0–4]` lets the bot play the same test and prints the measurements and the recommendations. `node tools/balance-sim.mjs hazards [runs]` does the same for the hazard test.
+**Bot runs:** `node tools/balance-sim.mjs [runs] [skill 0–6] [tightness 0–4]` for the basic test, `node tools/balance-sim.mjs hazards [runs]` for the hazard test.
 
 ## Structure
 

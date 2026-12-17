@@ -230,14 +230,22 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .balance-card .result-detail { grid-template-columns: repeat(5, 1fr); margin: 6px 0 10px; }
 .balance-card .result-detail b { font-size: 21px; }
 .balance-card .result-detail small { display: block; font-size: 11px; letter-spacing: 0; margin-top: 2px; }
+.balance-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 8px; }
+.balance-option { text-align: left; clip-path: none; display: flex; flex-direction: column; gap: 3px; padding: 14px 18px; }
+.balance-option .option-time { font-family: var(--hud-font); font-size: 13px; opacity: 0.7; }
+.balance-option .option-name { font-size: 22px; font-weight: 800; }
+.balance-option .option-note { font-family: var(--body-font); font-weight: 500; font-size: 14px; opacity: 0.8; }
+.balance-list { margin: 6px 0; padding-left: 20px; font-size: 14px; color: var(--quiet); line-height: 1.6; }
+.balance-list b { color: var(--text); }
 .balance-warning { color: var(--warn); font-weight: 700; }
+.balance-facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin: 8px 0 2px; font-size: 14px; }
+.balance-facts dt { color: var(--quiet); }
+.balance-facts dd { margin: 0; }
 .balance-knobs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 26px; margin: 8px 0; }
 .balance-knob { display: grid; grid-template-columns: 1fr; gap: 4px; }
 .balance-knob span { font-weight: 700; }
 .balance-knob input { width: 100%; accent-color: var(--accent); }
 .balance-knob b { color: var(--accent); font-size: 18px; }
-.balance-summary { font-size: 14px; color: var(--quiet); }
-.balance-summary b { color: var(--text); }
 .balance-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 4px; }
 .balance-table th { text-align: left; font-family: var(--hud-font); font-size: 12px; letter-spacing: 0.08em; color: var(--quiet); padding: 10px 8px 4px; border-bottom: 1px solid var(--edge); }
 .balance-table td { padding: 4px 8px; border-bottom: 1px solid var(--edge); }
