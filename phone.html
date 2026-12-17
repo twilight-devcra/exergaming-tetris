@@ -86,8 +86,8 @@
   const params = new URLSearchParams(location.hash.slice(1) || location.search);
   if (params.get('code')) $('code').value = params.get('code').replace(/\D/g, '').slice(0, 4);
 
-  // 아이폰은 HTTPS 페이지에서만 움직임 센서를 준다. 안드로이드 크롬은 같은 와이파이의 http 주소로도 된다
-  const httpsHint = window.isSecureContext ? '' : ' 아이폰이면 HTTPS 주소 (GitHub Pages) 로 여세요.';
+  // 휴대폰 브라우저는 HTTPS 페이지에서만 움직임 센서를 준다 (node server.js 는 HTTPS 포트도 연다)
+  const httpsHint = window.isSecureContext ? '' : ' 움직임 센서는 HTTPS 주소에서만 돼요: 게임 화면의 QR 코드로 여세요.';
   if (typeof DeviceMotionEvent === 'undefined') showUnsupported(`이 브라우저에서는 움직임 센서를 쓸 수 없습니다.${httpsHint}`);
 
   function showUnsupported(text) {

@@ -1292,13 +1292,21 @@ const App = {
     else this.phoneHost.start();
   },
 
-  // 휴대폰이 열 phone.html 주소. localhost 로 열었으면 휴대폰은 이 PC 의 와이파이 주소로 와야 한다 (server.js 의 /lan.json)
+  // 휴대폰이 열 phone.html 주소. 움직임 센서는 HTTPS 에서만 열리므로, node server.js 로 열었으면
+  // 그 서버의 HTTPS 포트로 (server.js 의 /lan.json). localhost 로 열었으면 이 PC 의 와이파이 주소로
   async phonePageUrl() {
     const url = new URL('phone.html', location.href);
-    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    if (location.protocol === 'http:') {
       try {
         const lan = await (await fetch('lan.json')).json();
-        if (lan.addresses?.length) url.host = `${lan.addresses[0]}:${lan.port}`;
+        const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+        const host = local ? lan.addresses?.[0] : location.hostname;
+        if (host && lan.httpsPort) {
+          url.protocol = 'https:';
+          url.host = `${host}:${lan.httpsPort}`;
+        } else if (host) {
+          url.host = `${host}:${lan.port}`;
+        }
       } catch { /* 주소를 모르면 그대로 보인다 */ }
     }
     const relay = new URLSearchParams(location.search).get('relay');
