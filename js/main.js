@@ -1387,7 +1387,7 @@ const App = {
       if (!result) this.showCalibrationResult({ bad: true, text: '휴대폰에서 답이 없어요. 연결을 확인하세요.' });
       else if (result.error) this.showCalibrationResult({ bad: true, text: `보정하지 못했어요: ${errors[result.error] || result.error} 휴대폰은 이전 설정을 그대로 씁니다.` });
       else {
-        this.showCalibrationResult({ text: `보정했어요: 한 바퀴에 ${result.cyclesPerRev}번 흔들리는 동작. 같은 기록을 다시 세어 보니 ${Math.round(result.counted)}바퀴 (박자는 ${Math.round(result.expected)}번), 고른 정도 ${Math.round(result.quality * 100)}%. 휴대폰에 저장했어요.` });
+        this.showCalibrationResult({ text: `보정했어요: 한 바퀴에 ${result.cyclesPerRev}번 흔들리는 동작. 같은 기록을 다시 읽어 보니 ${Math.round(result.rpm)} RPM (박자는 ${Math.round(result.beatRpm)}), 고른 정도 ${Math.round(result.quality * 100)}%. 휴대폰에 저장했어요.` });
       }
     }
     this.calibrationRun = null;

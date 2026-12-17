@@ -1,23 +1,92 @@
-// 휴대폰 움직임 센서로 페달 흉내 (phone.html): 되풀이되는 움직임 = 바퀴.
+// 휴대폰 움직임 센서로 페달 흉내 (phone.html): 되풀이되는 움직임의 박자 = 바퀴.
 // 입력 한 번 = 여섯 값: 가속도(중력 포함, m/s²) x y z 와 회전 속도(°/s) α β γ. 회전은 GYRO_SCALE 을 곱해 가속도와 비슷한 크기로 맞춘다.
 //
-// 보정 없음: 가속도 세 축 가운데 가장 크게 흔들리는 축을 골라, 그 값이 평균을 위로 넘을 때마다 한 바퀴.
-// 보정 (calibrateMotion): 박자에 맞춰 10초쯤 원하는 동작을 하면
-//   - 여섯 값에서 동작이 가장 크게 드러나는 방향 (주성분) 을 찾고, 그 방향으로 비춘 값 하나만 본다
-//   - 그 값의 크기로 '가만히 있음' 문턱을 정하고
-//   - 한 박자 (= 한 바퀴) 에 몇 번 흔들리는지 (1–3) 를 센다
-// 어느 쪽이든 평균을 위로 넘는 순간 (위아래 문턱을 둔다) 이 한 번 흔들림이다.
+// 신호 하나를 만든다:
+//   보정 없음: 가속도 세 축 가운데 가장 크게 흔들리는 축
+//   보정 (calibrateMotion): 박자에 맞춰 원하는 동작을 하는 동안, 여섯 값에서 동작이 가장 크게 드러나는 방향 (주성분)
+// 그 신호의 최근 WINDOW_MS 를 자기 상관으로 보고 '몇 ms 마다 같은 모양이 되풀이되는지' 를 찾는다.
+// 한 번 한 번을 세지 않으므로 모양을 가리지 않는다: 둥근 흔들림도, 발을 구를 때의 짧은 충격 (뒤에 떨림이 남는) 도 된다.
+// 한 주기와 두 주기가 둘 다 잘 맞으면 앞서 읽은 값에 가까운 쪽을 골라, 두 배와 절반 사이를 오가지 않는다.
 const ema = (previous, value, dt, tau) => previous + (value - previous) * (1 - Math.exp(-dt / tau));
 
 export const GYRO_SCALE = 0.05;      // 100°/s → 5 (손목을 돌리는 정도의 동작이 가속도와 비슷한 크기가 된다)
-const MEAN_SECONDS = 1.5;
+const MEAN_SECONDS = 1.5;            // 느린 평균 (중력과 자세) 을 빼고 본다
 const POWER_SECONDS = 2;
-const NOISE_SECONDS = 0.04;
-const MIN_AMPLITUDE = 0.4;           // 보정 없음: 이보다 작게 흔들리면 가만히 있는 것
-const MIN_PERIOD_MS = 330;           // 한 번 흔들림이 이보다 빠르면 잡음 (180회/분)
-const MAX_PERIOD_MS = 4000;
+const NOISE_SECONDS = 0.03;          // 아주 빠른 떨림을 거른다 (흔들림 크기는 이것으로)
+const SHAPE_SECONDS = 0.08;          // 주기는 이만큼 더 고르게 한 모양으로 찾는다: 발을 구를 때 남는 떨림은 박자가 조금만 어긋나도 닮지 않는다
+const STEP_MS = 20;                  // 자기 상관은 50 Hz 로 고르게 다시 뽑아서
+const WINDOW_MS = 4000;              // 최근 4초까지 (긴 주기가 두 번 들어가게)
+const SHORT_WINDOW_MS = 2500;        // 빠르게 되풀이하면 짧게 (주기의 3.5배): 박자를 바꿀 때 옛 박자가 빨리 빠진다
+const WINDOW_REPEATS = 3.5;
+const RECENT_MS = 1500;              // 최근 1.5초가 문턱보다 작으면 멈춘 것
+const FIRST_MS = 3000;               // 움직이기 시작하고 이만큼 쌓여야 읽는다 (긴 주기가 두 번은 보이게)
+const HOLD_MS = 1500;                // 되풀이가 잠깐 안 보이면 이만큼은 앞의 값
+const JUMP = Math.log(1.35);         // 앞의 값과 이보다 크게 다르면 다음 번에도 그래야 믿는다
+const BIG_JUMP = 1.8;                // 1.8배 넘게 뛰면 (두 배·절반 같은) 더 오래 이어져야 믿는다: 사람은 그렇게 갑자기 바꾸지 않는다
+const BIG_UP_CONFIRM_MS = 1500;
+const BIG_DOWN_CONFIRM_MS = 3000;    // 떨어지는 쪽은 더 오래: 박자를 바꾸는 동안은 옛 박자와 새 박자의 공배수 (더 긴 주기) 가 잘 맞아 보인다.
+                                     // 정말 멈추면 흔들림 크기로 바로 0 이 된다
+const MATCH_SECONDS = 1.5;           // 닮은 정도 (자기 상관) 는 읽을 때마다 이만큼 평균한다: 우연히 두 주기가 더 닮아 보이는 것을 누른다
+const MIN_PERIOD_MS = 200;           // 되풀이 주기: 300회/분 (한 바퀴에 두 번 흔들리면 150 RPM) …
+const MAX_PERIOD_MS = 2000;          // … 30회/분
+const MIN_AMPLITUDE = 0.3;           // 보정 없음: 이보다 작게 흔들리면 가만히 있는 것
+const MIN_MATCH = 0.3;               // 이보다 덜 닮았으면 되풀이가 아니다
 
 const toChannels = (sample) => [sample[0], sample[1], sample[2], (sample[3] || 0) * GYRO_SCALE, (sample[4] || 0) * GYRO_SCALE, (sample[5] || 0) * GYRO_SCALE];
+
+const MIN_LAG = Math.round(MIN_PERIOD_MS / STEP_MS);
+const MAX_LAG = Math.round(MAX_PERIOD_MS / STEP_MS);
+
+// 고르게 뽑은 신호 x 의 자기 상관: r[lag] = 칸 lag 만큼 밀었을 때 닮은 정도 (-1–1). 볼 수 없는 칸 (신호의 절반보다 긴) 은 null
+export function correlate(x) {
+  const n = x.length;
+  const mean = x.reduce((sum, value) => sum + value, 0) / n;
+  const y = x.map((value) => value - mean);
+  const r = new Array(MAX_LAG + 2).fill(null);
+  for (let lag = MIN_LAG - 1; lag <= Math.min(MAX_LAG + 1, Math.floor(n / 2)); lag++) {
+    let sum = 0, a = 0, b = 0;
+    for (let i = 0; i + lag < n; i++) {
+      sum += y[i] * y[i + lag];
+      a += y[i] * y[i];
+      b += y[i + lag] * y[i + lag];
+    }
+    r[lag] = a && b ? sum / Math.sqrt(a * b) : 0;
+  }
+  return r;
+}
+
+// 자기 상관 r 에서 되풀이 주기 (칸 수, 소수) 를 찾는다. previous = 앞서 찾은 주기 (칸 수) 또는 null
+// → { lag, match } 또는 null
+export function findPeriod(r, previous = null) {
+  const minLag = MIN_LAG;
+  const maxLag = Math.min(MAX_LAG, r.findLastIndex((value) => value !== null) - 1);
+  if (maxLag <= minLag + 2) return null;
+  const peaks = [];
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    if (r[lag] > MIN_MATCH && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) {
+      // 봉우리 꼭대기를 포물선으로 어림해 칸 사이 값까지
+      const curve = r[lag - 1] - 2 * r[lag] + r[lag + 1];
+      const shift = curve < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (r[lag - 1] - r[lag + 1]) / curve)) : 0;
+      peaks.push({ lag: lag + shift, match: r[lag] });
+    }
+  }
+  if (!peaks.length) return null;
+  const best = Math.max(...peaks.map((peak) => peak.match));
+  // 더 짧고 거의 같이 잘 맞는 주기의 배수 (2–6배) 는 후보가 아니다
+  const multiple = (peak) => peaks.some((short) => short.lag < peak.lag && short.match >= 0.8 * peak.match
+    && Math.round(peak.lag / short.lag) >= 2 && Math.abs(peak.lag / short.lag - Math.round(peak.lag / short.lag)) < 0.12);
+  const candidates = peaks.filter((peak) => !multiple(peak));
+  if (previous) {
+    // 앞서 읽은 주기에 가까운 것이 꽤 잘 맞으면 그것 (±35%): 두 배·절반으로 건너뛰지 않는다
+    const near = candidates.filter((peak) => peak.match >= 0.6 * best)
+      .reduce((a, b) => (Math.abs(Math.log(a.lag / previous)) <= Math.abs(Math.log(b.lag / previous)) ? a : b));
+    if (Math.abs(Math.log(near.lag / previous)) < Math.log(1.35)) return near;
+  }
+  // 잘 맞는 것 가운데 가장 짧은 주기. 읽던 박자가 바뀌는 중이면 (앞의 주기가 사라졌다) 조금 덜 맞아도 짧은 쪽:
+  // 바뀌는 동안은 옛 박자와 새 박자의 공배수가 가장 잘 맞아 보인다
+  const floor = previous ? 0.6 : 0.8;
+  return candidates.find((peak) => peak.match >= floor * best) || peaks.find((peak) => peak.match === best);
+}
 
 export class MotionCadence {
   // calibration: calibrateMotion 의 결과 (없으면 보정 없음)
@@ -27,22 +96,28 @@ export class MotionCadence {
   }
 
   reset() {
-    this.mean = null;          // 값마다 느린 평균 (중력과 자세)
-    this.power = [0, 0, 0];    // 보정 없음: 가속도 축마다 흔들림 크기 (제곱 평균)
-    this.livePower = 0;        // 보정: 비춘 값의 흔들림 크기
+    this.mean = null;          // 값마다 느린 평균
+    this.power = [0, 0, 0];    // 보정 없음: 가속도 축마다 흔들림 크기
     this.axis = 0;
     this.smooth = 0;
-    this.high = false;
+    this.shape = 0;
     this.lastT = null;
-    this.lastRise = null;
-    this.periods = [];
-    this.cycles = 0;
-    this.amplitude = 0;        // 지금 보는 값의 흔들림 (RMS). 화면에 신호 세기로 보인다
-    this.threshold = MIN_AMPLITUDE;
+    this.history = [];         // [t, 신호] 최근 WINDOW_MS
+    this.period = null;        // 앞서 찾은 되풀이 주기 (칸 수)
+    this.lastRpm = 0;
+    this.lastRpmT = null;
+    this.good = 0;             // 마지막으로 믿은 RPM 과 그때
+    this.goodT = -Infinity;
+    this.pending = null;       // 크게 바뀐 값: 다음 번에도 비슷하면 믿는다
+    this.movingSince = null;
+    this.match = null;         // 평균한 자기 상관
+    this.matchT = null;
+    this.revolutions = 0;
+    this.amplitude = 0;        // 최근 RECENT_MS 의 흔들림 (RMS). 화면에 신호 세기로 보인다
+    this.threshold = this.calibration ? 0.3 * this.calibration.rms : MIN_AMPLITUDE;
   }
 
   get cyclesPerRev() { return this.calibration?.cyclesPerRev || 1; }
-  get revolutions() { return Math.floor(this.cycles / this.cyclesPerRev); }
 
   // sample = [ax, ay, az, α, β, γ] (회전이 없으면 0), t = ms
   sample(sample, t) {
@@ -51,6 +126,7 @@ export class MotionCadence {
     if (this.mean === null || this.lastT === null || t - this.lastT > 1000) {
       this.mean = v.slice();
       this.lastT = t;
+      this.history = [];
       return;
     }
     const dt = Math.max(1, t - this.lastT) / 1000;
@@ -62,60 +138,96 @@ export class MotionCadence {
     let signal;
     if (this.calibration) {
       signal = d.reduce((sum, value, i) => sum + value * this.calibration.direction[i], 0);
-      this.livePower = ema(this.livePower, signal * signal, dt, POWER_SECONDS);
-      this.amplitude = Math.sqrt(this.livePower);
-      // 보정 때 크기의 30% 밑은 가만히 있는 것. 크게 움직이면 문턱도 따라 오른다
-      this.threshold = Math.max(0.3 * this.calibration.rms, 0.5 * this.amplitude);
     } else {
       d.slice(0, 3).forEach((value, i) => { this.power[i] = ema(this.power[i], value * value, dt, POWER_SECONDS); });
-      // 더 크게 흔들리는 축이 분명할 때만 바꾼다 (두 축이 비슷하면 왔다 갔다 하지 않게)
       const best = this.power.indexOf(Math.max(...this.power));
       if (best !== this.axis && this.power[best] > 1.5 * this.power[this.axis]) this.axis = best;
       signal = d[this.axis];
-      this.amplitude = Math.sqrt(this.power[this.axis]);
-      this.threshold = Math.max(MIN_AMPLITUDE, 0.5 * this.amplitude);
     }
     this.smooth = ema(this.smooth, signal, dt, NOISE_SECONDS);
-    if (!this.high && this.smooth > this.threshold) {
-      this.high = true;
-      this.rise(t);
-    } else if (this.high && this.smooth < -this.threshold) {
-      this.high = false;
-    }
+    this.shape = ema(this.shape, signal, dt, SHAPE_SECONDS);
+    this.history.push([t, this.smooth, this.shape]);
+    while (this.history.length && this.history[0][0] < t - WINDOW_MS) this.history.shift();
   }
 
-  rise(t) {
-    if (this.lastRise !== null) {
-      const period = t - this.lastRise;
-      if (period < MIN_PERIOD_MS) return;
-      if (period < MAX_PERIOD_MS) {
-        this.periods.push(period);
-        if (this.periods.length > 3 * this.cyclesPerRev) this.periods.shift();
-      } else {
-        this.periods = [];
-      }
-    }
-    this.lastRise = t;
-    this.cycles += 1;
-  }
-
-  // 최근 흔들림 주기의 가운데 값 × 한 바퀴에 흔들리는 수. 멈추면 (한 바퀴의 두 배, 적어도 2.5초) 0
+  // 지금 RPM. 0.25초쯤마다 부른다 (부를 때마다 바퀴 수도 쌓는다)
   rpm(t) {
-    if (!this.periods.length || this.lastRise === null) return 0;
-    const sorted = [...this.periods].sort((a, b) => a - b);
-    const period = sorted[Math.floor(sorted.length / 2)] * this.cyclesPerRev;
-    if (t - this.lastRise > Math.max(2500, 2 * period)) return 0;
-    return 60000 / Math.max(period, (t - this.lastRise) * this.cyclesPerRev); // 끊기면 서서히 느려진다
+    const rpm = this.estimate(t);
+    if (this.lastRpmT !== null && t > this.lastRpmT) this.revolutions += ((rpm + this.lastRpm) / 2 / 60) * ((t - this.lastRpmT) / 1000);
+    this.lastRpm = rpm;
+    this.lastRpmT = t;
+    return rpm;
+  }
+
+  estimate(t) {
+    const history = this.history;
+    if (history.length < 20 || t - history[history.length - 1][0] > 500) return this.stop();
+    // 최근 1.5초가 문턱보다 작으면 멈춘 것
+    const recent = history.filter(([time]) => time >= t - RECENT_MS);
+    this.amplitude = Math.sqrt(recent.reduce((sum, [, s]) => sum + s * s, 0) / Math.max(1, recent.length));
+    if (this.amplitude < this.threshold) return this.stop();
+    this.movingSince ??= t;
+    if (t - this.movingSince < FIRST_MS) return 0;
+    // 움직이기 시작한 뒤만 본다 (멈춰 있던 때는 되풀이를 흐린다). 빠르게 되풀이하는 중이면 더 짧게
+    const span = this.period ? Math.min(WINDOW_MS, Math.max(SHORT_WINDOW_MS, WINDOW_REPEATS * this.period * STEP_MS)) : WINDOW_MS;
+    const from = Math.max(history[0][0], this.movingSince - 500, t - span);
+    const rows = history.filter(([time]) => time >= from).map(([time, , shape]) => [time, shape]);
+    const r = correlate(resample(rows, rows[0][0], rows[rows.length - 1][0]));
+    if (this.match) {
+      const keep = Math.exp(-Math.max(0, t - this.matchT) / 1000 / MATCH_SECONDS);
+      this.match = r.map((value, lag) => (value === null ? this.match[lag] : this.match[lag] === null ? value : keep * this.match[lag] + (1 - keep) * value));
+    } else {
+      this.match = r;
+    }
+    this.matchT = t;
+    const found = findPeriod(this.match, this.period);
+    if (!found) return t - this.goodT < HOLD_MS ? this.good : 0;
+    const rpm = 60000 / (found.lag * STEP_MS * this.cyclesPerRev);
+    if (this.good > 0 && Math.abs(Math.log(rpm / this.good)) > JUMP) {
+      // 크게 바뀌었다: 다음 번에도 비슷해야 믿는다. 1.8배 넘게 뛰었으면 더 오래
+      const big = Math.max(rpm, this.good) / Math.min(rpm, this.good) >= BIG_JUMP;
+      const same = this.pending && Math.abs(Math.log(rpm / this.pending.rpm)) < Math.log(1.15);
+      if (!same) this.pending = { rpm, since: t };
+      else this.pending.rpm = rpm;
+      const needed = !big ? 1 : rpm < this.good ? BIG_DOWN_CONFIRM_MS : BIG_UP_CONFIRM_MS;
+      if (!same || t - this.pending.since < needed) return this.good;
+    }
+    this.pending = null;
+    this.period = found.lag;
+    this.good = rpm;
+    this.goodT = t;
+    return rpm;
+  }
+
+  stop() {
+    this.period = null;
+    this.good = 0;
+    this.pending = null;
+    this.movingSince = null;
+    this.match = null;
+    return 0;
   }
 }
 
+// [t, s] 줄을 STEP_MS 마다 고르게 다시 뽑는다
+function resample(rows, from, to) {
+  const out = [];
+  for (let t = from, i = 0; t <= to; t += STEP_MS) {
+    while (i < rows.length - 2 && rows[i + 1][0] < t) i++;
+    const [ta, a] = rows[i];
+    const [tb, b] = rows[Math.min(i + 1, rows.length - 1)];
+    out.push(a + (b - a) * Math.min(1, Math.max(0, (t - ta) / Math.max(1, tb - ta))));
+  }
+  return out;
+}
+
 // 보정: samples = [[t, ax, ay, az, α, β, γ], …] (박자에 맞춰 움직인 동안), beatMs = 한 박자 (= 한 바퀴) 의 길이.
-// → { direction, rms, cyclesPerRev, periodMs, quality, rpm } 또는 { error: '…' }
+// → { direction, rms, cyclesPerRev, periodMs, quality, rpm, beatRpm } 또는 { error: '…' }
+//   rpm = 같은 기록을 실제처럼 다시 읽은 값의 가운데 값 (박자 beatRpm 과 같아야 한다)
 export function calibrateMotion(samples, beatMs) {
   if (samples.length < 100) return { error: 'too-short' };
-  // 실제로 쓸 때와 같이 느린 평균을 빼고, 처음 2초 (평균이 자리 잡는 동안) 는 버린다
+  // 실제로 쓸 때와 같이 느린 평균을 빼고 떨림을 거른다. 처음 2초 (평균이 자리 잡는 동안) 는 버린다
   const start = samples[0][0];
-  // 떨림 (잡음) 은 실제처럼 걸러서 본다: 걸러지지 않는 큰 떨림이 동작보다 크게 보이지 않게
   let mean = null;
   let smooth = null;
   let lastT = null;
@@ -145,43 +257,37 @@ export function calibrateMotion(samples, beatMs) {
     const length = Math.hypot(...next) || 1;
     direction = next.map((value) => value / length);
   }
-  const signal = rows.map(({ t, d }) => ({ t, s: d.reduce((sum, value, i) => sum + value * direction[i], 0) }));
-  const rms = Math.sqrt(signal.reduce((sum, { s }) => sum + s * s, 0) / signal.length);
-  if (rms < 0.3) return { error: 'still' };
+  const signal = rows.map(({ t, d }) => [t, d.reduce((sum, value, i) => sum + value * direction[i], 0)]);
+  const rms = Math.sqrt(signal.reduce((sum, [, s]) => sum + s * s, 0) / signal.length);
+  if (rms < 0.2) return { error: 'still' };
 
-  // 50 Hz 로 고르게 다시 뽑아 자기 상관으로 흔들림 주기를 찾는다
-  const step = 20;
-  const even = [];
-  for (let t = signal[0].t, i = 0; t <= signal[signal.length - 1].t; t += step) {
-    while (i < signal.length - 2 && signal[i + 1].t < t) i++;
-    const a = signal[i];
-    const b = signal[i + 1];
-    even.push(a.s + (b.s - a.s) * Math.min(1, Math.max(0, (t - a.t) / Math.max(1, b.t - a.t))));
-  }
-  const energy = even.reduce((sum, value) => sum + value * value, 0);
-  const correlations = [];
-  for (let lag = Math.round(MIN_PERIOD_MS / step); lag <= Math.min(MAX_PERIOD_MS / step, even.length / 2); lag++) {
-    let sum = 0;
-    for (let i = 0; i + lag < even.length; i++) sum += even[i] * even[i + lag];
-    correlations.push({ lag, r: (sum / (even.length - lag)) / (energy / even.length) });
-  }
-  // 주기의 배수도 똑같이 높게 나온다: 가장 높은 값의 80% 를 넘는 첫 봉우리
-  const peaks = correlations.filter((c, i) => i > 0 && i < correlations.length - 1 && c.r >= correlations[i - 1].r && c.r >= correlations[i + 1].r);
-  if (!peaks.length) return { error: 'irregular' };
-  const top = Math.max(...peaks.map((c) => c.r));
-  const first = peaks.find((c) => c.r >= 0.8 * top);
-  const periodMs = first.lag * step;
-  const quality = first.r;
+  // 실제로 쓸 때 처음 읽는 것과 같은 방법으로 되풀이 주기를 찾는다 (기록 전체를, 같은 만큼 고르게 해서)
+  let shape = 0;
+  const shaped = signal.map(([t, s], i) => [t, (shape = ema(shape, s, i ? Math.max(1, t - signal[i - 1][0]) / 1000 : 0.016, SHAPE_SECONDS - NOISE_SECONDS))]);
+  const found = findPeriod(correlate(resample(shaped, shaped[0][0], shaped[shaped.length - 1][0])));
+  if (!found) return { error: 'irregular' };
+  const periodMs = found.lag * STEP_MS;
+  const quality = found.match;
   if (quality < 0.4) return { error: 'irregular', quality };
   const ratio = beatMs / periodMs;
   if (ratio < 0.7) return { error: 'too-slow', periodMs };
   const cyclesPerRev = Math.round(ratio);
   if (cyclesPerRev > 3 || Math.abs(ratio - cyclesPerRev) > 0.3) return { error: 'off-beat', periodMs };
 
-  // 이 보정으로 같은 기록을 다시 세어 본다: 박자와 맞아야 한다
+  // 이 보정으로 같은 기록을 실제처럼 (0.25초마다) 다시 읽어 본다: 박자와 맞아야 한다
   const calibration = { direction, rms, cyclesPerRev, periodMs, quality };
   const check = new MotionCadence(calibration);
-  for (const [t, ...raw] of samples) check.sample(raw, t);
-  const seconds = (samples[samples.length - 1][0] - start) / 1000;
-  return { ...calibration, rpm: check.rpm(samples[samples.length - 1][0]), counted: check.revolutions, expected: seconds * 1000 / beatMs };
+  const reads = [];
+  let next = start + 250;
+  for (const [t, ...raw] of samples) {
+    check.sample(raw, t);
+    if (t >= next) {
+      const rpm = check.rpm(t);
+      if (t - start >= 6000) reads.push(rpm); // 앞 6초: 평균과 4초 창이 차는 동안
+      next += 250;
+    }
+  }
+  const sorted = reads.sort((a, b) => a - b);
+  const rpm = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  return { ...calibration, rpm, beatRpm: 60000 / beatMs };
 }
