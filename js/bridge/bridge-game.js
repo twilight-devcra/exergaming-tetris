@@ -12,6 +12,7 @@ import { FakeLink } from './link.js';
 import { NetLink } from './net.js';
 import { zoneOf } from './rules.js';
 import { BridgeView } from './bridge-draw.js';
+import { boardShape } from './balance.js';
 
 export const PLAYER_COLORS = ['#22e5ff', '#ff5cd6', '#ffb020', '#b8ff3d', '#a66bff', '#ff8a3d'];
 
@@ -42,7 +43,7 @@ export class BridgeGame {
     }));
     this.link = new FakeLink({ latencyMs: this.settings.bridgeLatencyMs ?? 150, random });
     this.referee = new BridgeReferee({ width: this.width, players: this.players, send: (to, message) => this.link.post('ref', to, message, 1),
-      hazards: this.settings.bridgeHazards ?? true, random, level: this.level, water: !this.settings.balance });
+      hazards: this.settings.bridgeHazards ?? true, random, level: this.level, water: !this.settings.balance, schedule: this.settings.balance?.schedule });
     this.link.attach('ref', (from, message) => this.referee.onMessage(from, message), false);
     this.clients = this.players.map((player) => {
       const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919, startPlanks: BRIDGE.START_PLANKS,
@@ -54,8 +55,8 @@ export class BridgeGame {
     this.me = this.clients[0];
     this.bots = this.clients.slice(1).map((client, index) => new BridgeBot(client, { skill: 0.85 + ((index * 0.37) % 0.3), random }));
     this.engine = { end: (reason) => this.end(reason), score: 0, lines: 0 };
-    // 밸런스 측정 (js/bridge/balance.js): 내 줄 지우기 시각
-    this.balanceTrace = this.settings.balance ? { clears: [] } : null;
+    // 밸런스 측정 (js/bridge/balance.js): 내 줄 지우기 시각, 0.5초마다 보드 (계단, 지울 수 있는 칸, 구멍), 위험 알림 시각, 구역 비움 시각
+    this.balanceTrace = this.settings.balance ? { clears: [], snaps: [], hazards: [], wipes: [], snapAt: 0 } : null;
     this.view = headless ? null : new BridgeView(this);
   }
 
@@ -179,8 +180,16 @@ export class BridgeGame {
   }
 
   traceBalance() {
+    const trace = this.balanceTrace;
     for (const event of this.me.events) {
-      if (event.type === 'clear') this.balanceTrace.clears.push({ t: this.elapsed, rows: event.rows.length, planks: event.planks });
+      if (event.type === 'clear') trace.clears.push({ t: this.elapsed, rows: event.rows.length, planks: event.planks });
+      if (event.type === 'hazard' && event.phase === 'warn') trace.hazards.push({ t: this.elapsed, kind: event.hazard.kind });
+      if (event.type === 'wipe' && event.mine) trace.wipes.push(this.elapsed);
+    }
+    if (this.elapsed >= trace.snapAt) {
+      trace.snapAt += 0.5;
+      const { holes, cells } = boardShape(this.referee.grid, this.width);
+      trace.snaps.push({ t: this.elapsed, lines: this.referee.stats.lines, cells, holes });
     }
   }
 

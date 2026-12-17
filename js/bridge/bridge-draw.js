@@ -1,7 +1,7 @@
 // 마법사의 탑 화면: 오른쪽 = 탑 (계단, 오르는 팀원, 따라오는 물, 꼭대기의 성과 마법사), 가운데 = 넓은 보드 하나, 양옆 = 내 홀드·페달 | 다음 블록, 위 = 오른 높이·남은 계단.
 // 보드: 구역 경계는 점선, 내 구역은 살짝 밝게. 팀원의 떨어지는 블록은 반투명 + 그 사람 색 테두리 + 번호표.
 import { THEME, withAlpha } from '../draw.js';
-import { BRIDGE, BOARD_ROWS, fogTop, cellsOf, ROCK, rockLandingY, shiftAfterClear } from './rules.js';
+import { BRIDGE, BOARD_ROWS, fogTop, fogArea, cellsOf, ROCK, rockLandingY, shiftAfterClear } from './rules.js';
 import { drawWizard, drawBubble, drawCloud, drawHat, drawStar, drawClimber, drawCastle, drawSplash, ART_COLORS } from './tower-art.js';
 import { starsFor, starTimes } from './levels.js';
 
@@ -478,7 +478,7 @@ export class BridgeView {
       }
       const index = game.players.findIndex((player) => player.id === hazard.target);
       if (index < 0) continue;
-      const zone = game.clients[index].zone;
+      const zone = hazard.kind === 'fog' ? fogArea(hazard, game.clients[index].zone) : game.clients[index].zone;
       beams.push([board.x + zone.center * cell, board.y + cell * 0.3, color]);
     }
     for (const [toX, toY, color] of beams) {
@@ -696,7 +696,8 @@ export class BridgeView {
       const index = game.players.findIndex((player) => player.id === hazard.target);
       const words = HAZARD_WORDS[hazard.kind];
       if (index < 0 || !words) continue;
-      const zone = game.clients[index].zone;
+      // 안개는 덮을 곳만 (혼자면 반쪽): 알림 테두리도 그 자리
+      const zone = hazard.kind === 'fog' ? fogArea(hazard, game.clients[index].zone) : game.clients[index].zone;
       const x = cellX(zone.start);
       const width = (zone.end - zone.start) * cell;
       const color = game.players[index].color;

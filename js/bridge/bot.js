@@ -116,7 +116,7 @@ export class BridgeBot {
   placements(piece) {
     const client = this.client;
     const grid = client.visibleGrid();
-    const fog = client.fogged ? { start: client.zone.start, end: client.zone.end, top: client.myFogTop() } : null;
+    const fog = client.fogged ? { ...client.myFogArea(), top: client.myFogTop() } : null;
     const rocks = hangingRocks(client.hazards);
     return bridgePlacements(grid, piece, client.zone, fog ? BridgeBot.FOG_REACH : BridgeBot.REACH, client.gaps, { rocks, fog });
   }

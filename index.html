@@ -183,8 +183,10 @@
         <p>계단을 쌓는 빠르기를 재요. 물은 차오르지 않고 마법사의 방해도 없으니, 끝까지 평소처럼 해 주세요.</p>
         <p class="quiet">페달은 목표 속도로 밟아 주세요 (PC에서는 자동 페달 100%). 블록이 떨어지는 빠르기가 페달을 따라가서, 다르게 밟으면 결과도 달라져요.</p>
         <p class="quiet">끝나면 두 가지를 골라요: 보통 학생과 비교한 내 실력, 판을 얼마나 빠듯하게 할지. 그에 맞춰 관리 화면의 탑 값을 추천해요.</p>
+        <p class="quiet"><b>위험 요소 측정</b>은 4분 30초예요. 처음 20초 뒤로 28초마다 안개 → 괴상한 조각 → 바위를 세 번씩 겪어요. 위험마다 몇 초어치 손해인지, 구멍을 몇 개 만들었는지 재고, 이 기기에서 잰 모든 판을 모아 보여 줘요.</p>
         <div class="row">
-          <button id="btn-balance-start" class="primary">시작</button>
+          <button id="btn-balance-start" class="primary">기본 측정 (2분)</button>
+          <button id="btn-balance-hazards">위험 요소 측정 (4분 30초)</button>
           <button id="btn-balance-exit" class="ghost">나가기</button>
         </div>
       </div>
@@ -192,6 +194,13 @@
         <h2>측정 결과</h2>
         <p id="balance-warning" class="balance-warning hidden"></p>
         <div id="balance-stats" class="result-detail"></div>
+        <div id="balance-hazards" class="hidden">
+          <h3>위험 요소별 효과</h3>
+          <table id="balance-hazard-table" class="balance-table"></table>
+          <p id="balance-hazard-note" class="quiet small-text"></p>
+          <div class="row end"><button id="btn-balance-hazard-clear" class="ghost small">위험 측정 기록 지우기</button></div>
+          <h3>추천 값</h3>
+        </div>
         <div class="balance-knobs">
           <label class="balance-knob"><span>보통 학생과 비교하면 내 실력은?</span>
             <input id="balance-skill" type="range" min="0" max="6" step="1"><b id="balance-skill-label"></b></label>
@@ -205,6 +214,7 @@
           <button id="btn-balance-admin" class="primary">관리 화면에 넣기</button>
           <button id="btn-balance-copy">값 복사</button>
           <button id="btn-balance-again" class="ghost">다시 측정</button>
+          <button id="btn-balance-other" class="ghost">다른 측정</button>
           <button id="btn-balance-leave" class="ghost">나가기</button>
         </div>
       </div>

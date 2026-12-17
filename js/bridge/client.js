@@ -2,7 +2,7 @@
 // 심판의 한 걸음(op)을 차례대로 적용해 확정 보드를 만든다. 내 블록이 확인되면 예상 칸을 지운다
 // (팀원 블록이 먼저 그 칸에 놓였으면 겹친 칸만 사라진다).
 // 다른 사람의 떨어지는 블록은 초당 10번 오는 위치를 그대로 그린다 (부딪히지 않는다).
-import { BRIDGE, fogTop, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, walkSpeed, ROCK, applyFall, Pilot } from './rules.js';
+import { BRIDGE, fogTop, fogArea, emptyGrid, emptyRow, fallRowsPerSecond, shiftAfterClear, zoneOf, gapsAllowed, walkSpeed, ROCK, applyFall, Pilot } from './rules.js';
 
 const PIECE_REPORT_SECONDS = 0.1;
 const SPAWN_DELAY = 0.15;
@@ -49,12 +49,19 @@ export class BridgeClient {
     return fogTop(Math.max(...rows));
   }
 
-  // 안개 낀 사람이 보는 보드: 내 구역 아래쪽 칸이 보이지 않는다 (비어 있는 줄 안다). 봇이 이것으로 자리를 고른다
+  // 내 안개가 덮는 열 (혼자면 반쪽, 아니면 내 구역). 안개가 겹치면 덮는 열을 합친다
+  myFogArea() {
+    const areas = this.activeHazards().filter((hazard) => hazard.kind === 'fog' && hazard.target === this.id).map((hazard) => fogArea(hazard, this.zone));
+    return { start: Math.min(...areas.map((area) => area.start)), end: Math.max(...areas.map((area) => area.end)) };
+  }
+
+  // 안개 낀 사람이 보는 보드: 안개 아래쪽 칸이 보이지 않는다 (비어 있는 줄 안다). 봇이 이것으로 자리를 고른다
   visibleGrid() {
     const grid = this.collisionGrid();
     if (!this.fogged) return grid;
     const seen = grid.map((row) => [...row]);
-    for (let y = this.myFogTop(); y < seen.length; y++) seen[y].fill(null, this.zone.start, this.zone.end);
+    const area = this.myFogArea();
+    for (let y = this.myFogTop(); y < seen.length; y++) seen[y].fill(null, area.start, area.end);
     return seen;
   }
 
@@ -148,7 +155,7 @@ export class BridgeClient {
     } else if (message.t === 'end') {
       this.ended = message;
     } else if (message.t === 'hazard') {
-      const hazard = { n: message.n, wave: message.wave, rows: message.rows ?? BRIDGE.FOG_ROWS[0], rocks: message.rocks?.map((rock) => ({ ...rock })), falling: 0, kind: message.kind, target: message.target, warn: message.warn, left: message.seconds, shape: message.shape };
+      const hazard = { n: message.n, wave: message.wave, rows: message.rows ?? BRIDGE.FOG_ROWS[0], cols: message.cols, rocks: message.rocks?.map((rock) => ({ ...rock })), falling: 0, kind: message.kind, target: message.target, warn: message.warn, left: message.seconds, shape: message.shape };
       this.hazards.push(hazard);
       this.events.push({ type: 'hazard', phase: 'warn', hazard: { ...hazard }, mine: hazard.target === this.id });
     }

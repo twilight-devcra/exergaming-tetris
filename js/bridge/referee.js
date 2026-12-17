@@ -10,9 +10,11 @@ export class BridgeReferee {
   // send(to, message): to = 사람 id 또는 '*'
   // hazards: 위험 요소를 내보내는가. random: 위험 고르기용 (0~1). level: 노선 (js/bridge/levels.js), 없으면 끝없이
   // water: false 면 물이 차오르지 않는다 (밸런스 측정: 정한 시간까지 잰다)
-  constructor({ width, players, send, hazards = true, random = Math.random, level = null, water = true }) {
+  // schedule: [{ at (초), kind }] 이면 위험 요소를 이 차례대로만 보낸다 (세기는 처음 세기 그대로: 위험 요소 측정, js/bridge/balance.js)
+  constructor({ width, players, send, hazards = true, random = Math.random, level = null, water = true, schedule = null }) {
     this.hazards = hazards;
     this.waterOn = water;
+    this.schedule = schedule ? schedule.map((item) => ({ ...item })).sort((a, b) => a.at - b.at) : null;
     this.level = level;
     this.random = random;
     this.hazardAt = BRIDGE.HAZARD_FIRST; // 다음 위험을 알릴 시각
@@ -170,7 +172,11 @@ export class BridgeReferee {
     }
     this.bridgeTimer -= deltaSeconds;
     if (this.bridgeTimer <= 0) this.sendBridge();
-    if (this.hazards && !this.done && this.t >= this.hazardAt) this.sendHazard();
+    if (this.schedule) {
+      while (this.schedule.length && this.t >= this.schedule[0].at) this.sendHazard(this.schedule.shift().kind);
+    } else if (this.hazards && !this.done && this.t >= this.hazardAt) {
+      this.sendHazard();
+    }
     this.tickRocks(deltaSeconds);
   }
 
@@ -198,16 +204,17 @@ export class BridgeReferee {
 
   // 위험 요소 한 번: 한 명 이상을 골라 (방금 받은 사람은 될 수 있으면 빼고) 모두에게 알린다. 시작은 HAZARD_WARN 초 뒤.
   // 같은 번에 걸린 사람은 같은 종류를 받는다 (wave 가 같다: 화면이 알림 하나로 묶는다). 세기는 hazardPlan(시간)
-  sendHazard() {
+  // only: 이 종류로 (정해 둔 차례, schedule). 세기는 처음 세기
+  sendHazard(only = null) {
     // 끝없이: 시간을 따라 세진다. 노선: 간 거리를 따라 세진다 (꼭대기 앞이 가장 세다)
     const progress = this.level ? Math.min(1, this.planks / this.level.distance) : 0;
-    const plan = this.level
+    const plan = only ? hazardPlan(0, 0, this.players.length) : this.level
       ? hazardPlan(progress * this.level.peak, Math.min(this.level.maxTargets - 1, Math.floor(progress * this.level.maxTargets)), this.players.length)
       : endlessHazardPlan(this.t, this.players.length);
     const kinds = this.level?.hazards || BRIDGE.HAZARD_KINDS;
     const [low, high] = plan.every;
     this.hazardAt = this.t + low + this.random() * (high - low);
-    const kind = kinds[Math.floor(this.random() * kinds.length)];
+    const kind = only || kinds[Math.floor(this.random() * kinds.length)];
     const wave = ++this.hazardWave;
     if (kind === 'rock') {
       // 바위는 사람을 고르지 않는다: 보드 꼭대기 전체에 흩어 매달고, 무작위 차례로 하나씩 떨어뜨린다
@@ -233,6 +240,11 @@ export class BridgeReferee {
       const hazard = { t: 'hazard', n: ++this.hazardN, wave, kind, target, warn: BRIDGE.HAZARD_WARN,
         seconds: kind === 'fog' ? plan.fogSeconds : BRIDGE.WEIRD_SHOW_SECONDS };
       if (kind === 'fog') hazard.rows = plan.fogRows;
+      // 혼자: 구역이 보드 전체라 다 덮으면 아무것도 못 한다. 왼쪽이나 오른쪽 반만 덮는다
+      if (kind === 'fog' && this.players.length === 1) {
+        const half = Math.floor(this.width / 2);
+        hazard.cols = this.random() < 0.5 ? [0, half] : [half, this.width];
+      }
       if (kind === 'weird') hazard.shape = WEIRD_TYPES[Math.floor(this.random() * WEIRD_TYPES.length)];
       this.stats.hazards = (this.stats.hazards || 0) + 1;
       this.send('*', hazard);

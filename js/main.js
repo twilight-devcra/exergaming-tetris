@@ -6,7 +6,10 @@ import { PedalInput } from './pedal/pedal-input.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
 import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
-import { BALANCE_SECONDS, BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, TEAM_FROM_SOLO, measureBalance, recommendTower } from './bridge/balance.js';
+import {
+  BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, TEAM_FROM_SOLO, HAZARD_NAMES, HAZARD_TEST,
+  balanceSettings, measureBalance, recommendTower, hazardSummary, hazardSignature,
+} from './bridge/balance.js';
 import { serverTuning, fieldDefault } from './tuning.js'; // tuningId 는 위 boss.js 의 것 (같은 함수)
 import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
@@ -43,6 +46,8 @@ function saveDeviceName(name) {
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const AUTO_PRESETS = [0, 0.7, 1, 1.3];
 const BALANCE_KNOBS_KEY = 'pedalblocks.balanceKnobs';
+const HAZARD_EVENTS_KEY = 'pedalblocks.hazardEvents'; // 위험 요소 측정의 위험 하나하나 (모든 판, 이 기기)
+const HAZARD_EVENTS_MAX = 600;
 // 방 모드 (중계의 kind) ↔ 게임 방식
 const ROOM_MODES = { raid: { variant: 'v6e', name: '보스 레이드' }, tower: { variant: 'cb', name: '마법사의 탑' } };
 const RAID_ERRORS = {
@@ -92,6 +97,7 @@ const App = {
   raidTickAt: performance.now(),
   lobbyTimer: 0,
   balanceRun: false,     // 지금 판이 밸런스 측정이다 (관리 화면에서 ?balance 로 왔다)
+  balanceKind: 'pace',   // 'pace' 기본 측정 | 'hazards' 위험 요소 측정
   balanceMeasure: null,  // 마지막 밸런스 측정 (js/bridge/balance.js measureBalance)
 
   init() {
@@ -670,8 +676,9 @@ const App = {
     const band = this.settings.bands[bandOf(this.player.grade).id];
     if (this.balanceRun) {
       // 밸런스 측정: 혼자, 지연·위험 없이, 물 없이 정한 시간 (서버 값은 이 기기에 받아 둔 것)
+      // 위험 요소 측정은 정해 둔 차례로만 위험이 온다 (js/bridge/balance.js HAZARD_TEST)
       return { targetRpm: band.targetRpm, revolutionsPerPiece: this.settings.revolutionsPerPiece, raid: null, net: null,
-        bridgeTeam: 1, bridgeLatencyMs: 0, bridgeHazards: false, bridgeLevel: 0, balance: { seconds: BALANCE_SECONDS } };
+        bridgeTeam: 1, bridgeLatencyMs: 0, bridgeHazards: this.balanceKind === 'hazards', bridgeLevel: 0, balance: balanceSettings(this.balanceKind) };
     }
     return {
       targetRpm: band.targetRpm,
@@ -731,6 +738,7 @@ const App = {
       // 밸런스 측정은 기록에 남기지 않는다 (학생 기록·반 순위와 섞이지 않게)
       this.balanceRun = false;
       this.balanceMeasure = measureBalance(this.game);
+      if (this.balanceMeasure.hazardReport) this.saveHazardEvents(this.balanceMeasure.hazardReport.events);
       this.renderBalance();
       return;
     }
@@ -761,8 +769,14 @@ const App = {
     let knobs = {};
     try { knobs = JSON.parse(localStorage.getItem(BALANCE_KNOBS_KEY) || '{}'); } catch { /* 처음 */ }
     this.balanceKnobs = { skill: knobs.skill ?? SKILL_DEFAULT, tight: knobs.tight ?? TIGHT_DEFAULT };
-    $('#btn-balance-start').onclick = () => this.startBalance();
-    $('#btn-balance-again').onclick = () => this.startBalance();
+    $('#btn-balance-start').onclick = () => this.startBalance('pace');
+    $('#btn-balance-hazards').onclick = () => this.startBalance('hazards');
+    $('#btn-balance-again').onclick = () => this.startBalance(this.balanceKind);
+    $('#btn-balance-other').onclick = () => this.openBalance();
+    $('#btn-balance-hazard-clear').onclick = () => {
+      localStorage.removeItem(HAZARD_EVENTS_KEY);
+      this.renderBalance();
+    };
     $('#btn-balance-exit').onclick = () => this.leaveBalance();
     $('#btn-balance-leave').onclick = () => this.leaveBalance();
     for (const name of ['skill', 'tight']) {
@@ -801,9 +815,10 @@ const App = {
     this.show('balance');
   },
 
-  startBalance() {
+  startBalance(kind = 'pace') {
     this.player ||= { ...DEFAULT_PLAYER, name: SKIP_LOGIN ? deviceName() : null };
     this.leaveRaid();
+    this.balanceKind = kind;
     this.balanceRun = true;
     this.settings.variantId = 'cb'; // 이번 판의 모드 (저장하지 않는다)
     this.towerStart = null;
@@ -816,6 +831,59 @@ const App = {
     params.delete('balance');
     history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : ''));
     this.show('title');
+  },
+
+  // 위험 요소 측정의 위험들 (이 기기, 모든 판). sig = 그때 서버의 위험 요소 값: 같은 값으로 잰 것끼리만 모은다
+  loadHazardEvents() {
+    try {
+      const list = JSON.parse(localStorage.getItem(HAZARD_EVENTS_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveHazardEvents(events) {
+    const run = Date.now();
+    const sig = hazardSignature(serverTuning().tower);
+    const list = this.loadHazardEvents().concat(events.map((event) => ({
+      run, sig, kind: event.kind, lostSeconds: event.lostSeconds, holes: event.holes, wipes: event.wipes,
+    })));
+    try { localStorage.setItem(HAZARD_EVENTS_KEY, JSON.stringify(list.slice(-HAZARD_EVENTS_MAX))); } catch { /* 저장 못 해도 이번 판은 보인다 */ }
+  },
+
+  renderHazards(measure) {
+    const report = measure.hazardReport;
+    $('#balance-hazards').classList.toggle('hidden', !report);
+    if (!report) return;
+    const sig = hazardSignature(serverTuning().tower);
+    const pooled = this.loadHazardEvents().filter((event) => event.sig === sig);
+    const runs = new Set(pooled.map((event) => event.run)).size;
+    const all = hazardSummary(pooled);
+    const signed = (value, digits = 1) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}`;
+    const verdict = (row) => {
+      const holes = row.holes.mean > 2 * row.holes.error;
+      if (row.sure && row.lost.mean > 0) return holes ? '효과 있음 (느려지고 구멍)' : '효과 있음 (느려짐)';
+      if (row.sure) return '오히려 빨라짐';
+      return holes ? '구멍을 남김 (느려짐은 아직 모름)' : '아직 구별 안 됨';
+    };
+    $('#balance-hazard-table').innerHTML = '<tr><th>위험</th><th>이번 판 손해</th><th>이번 판 구멍</th>'
+      + `<th>모든 판 (${runs}판) 손해</th><th>구멍</th><th>비워짐</th><th>판정</th></tr>`
+      + Object.entries(HAZARD_NAMES).map(([kind, name]) => {
+        const now = report.kinds[kind];
+        const row = all[kind];
+        if (!row) return `<tr><td>${name}</td><td colspan="6" class="why">기록 없음</td></tr>`;
+        const error = Number.isFinite(row.lost.error) ? ` ± ${row.lost.error.toFixed(1)}` : '';
+        const holeError = Number.isFinite(row.holes.error) ? ` ± ${row.holes.error.toFixed(1)}` : '';
+        return `<tr class="${row.sure ? 'changed' : ''}"><td>${name}</td>`
+          + `<td class="num">${now ? `${signed(now.lostSeconds)}초` : '-'}</td><td class="num">${now ? `${signed(now.holes)}칸` : '-'}</td>`
+          + `<td class="num">${signed(row.lost.mean)}초${error} <span class="why">(${row.count}번)</span></td>`
+          + `<td class="num">${signed(row.holes.mean)}칸${holeError}</td><td class="num">${row.wipes.toFixed(2)}번</td><td class="why">${verdict(row)}</td></tr>`;
+      }).join('');
+    $('#balance-hazard-note').textContent = `손해 = 위험 알림부터 끝나고 ${HAZARD_TEST.recover}초 뒤까지 한 일(지운 줄 + 구멍 없는 줄에 쌓은 칸)을,`
+      + ` 위험이 없던 ${Math.round(report.cleanSeconds)}초의 빠르기(분당 ${(report.cleanPace * 60).toFixed(1)}줄)와 견준 것이에요. 몇 초어치를 잃었는지로 보여요.`
+      + ' 구멍 = 그동안 늘어난 구멍, 비워짐 = 위험 한 번에 구역이 비워진 횟수. 위험 한 번의 손해는 ±15~20초씩 흔들려서 한 판(종류마다 3번)으로는 잘 가리지 못해요.'
+      + ' ± 가 줄어들 때까지 몇 판 더 해 주세요 (판정은 평균이 ± 의 두 배를 넘어야 내려요). 지금 서버의 위험 요소 값으로 잰 판만 모았어요. 혼자 할 때 안개는 보드 반쪽만 덮어요.';
   },
 
   balanceAdvice() {
@@ -834,6 +902,7 @@ const App = {
     $('#balance-skill-label').textContent = `${SKILL_STOPS[skill].label} (×${SKILL_STOPS[skill].factor})`;
     $('#balance-tight-label').textContent = TIGHT_STOPS[tight].label;
 
+    this.renderHazards(measure);
     const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
     const minutes = measure.seconds / 60;
     const advice = this.balanceAdvice();
@@ -843,12 +912,12 @@ const App = {
       ['블록', measure.pieces, `분당 ${(measure.pieces / minutes).toFixed(1)}`],
       ['지운 줄', measure.lines, `1·2·3·4줄 ${measure.clearSizes.join('·')}번`],
       ['계단', measure.planks, measure.firstPlankAt === null ? '첫 계단 없음' : `첫 계단 ${Math.round(measure.firstPlankAt)}초`],
-      ['분당 계단', (numbers.mine * 60).toFixed(1), '쌓아 둔 줄 포함'],
+      ['분당 계단', (numbers.mine * 60).toFixed(1), measure.hazardReport ? '위험 없던 동안' : '쌓아 둔 줄 포함'],
       ['페달', `${Math.round(measure.pedalRatio * 100)}%`, '목표 대비 평균'],
       ['구역 비워짐', `${measure.wipes}번`],
       ['끝날 때 높이', `${measure.stackHeight}줄`],
       ['구멍', `${measure.holes}칸`, '끝날 때 보드'],
-      ['보드', `${measure.width}칸`, '혼자'],
+      measure.hazardReport ? ['위험', `${measure.hazards}번`, '안개·괴상한 조각·바위'] : ['보드', `${measure.width}칸`, '혼자'],
     ].map(([label, value, note]) => `<div>${label}<b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`).join('');
 
     const warnings = [];

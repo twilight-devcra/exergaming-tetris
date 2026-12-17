@@ -238,6 +238,8 @@ export function hazardPlan(p, extra, players, width = boardWidth(players)) {
 
 // 안개가 덮는 줄: 보드 맨 아래 rows 줄 (이 줄부터 아래)
 export const fogTop = (rows) => BRIDGE.VISIBLE_ROWS + BRIDGE.HIDDEN_ROWS - rows;
+// 안개가 덮는 칸 (열): 보통은 걸린 사람의 구역. 혼자 할 때는 구역이 보드 전체라 심판이 반쪽(왼쪽 또는 오른쪽)만 정한다 (hazard.cols)
+export const fogArea = (hazard, zone) => (hazard.cols ? { start: hazard.cols[0], end: hazard.cols[1], center: (hazard.cols[0] + hazard.cols[1]) / 2 } : zone);
 // 괴상한 조각의 벽 차기: 제자리, 옆으로 한두 칸, 한 칸 위 (y 는 위키 표기: +y = 위)
 const KICKS_WEIRD = [[0, 0], [-1, 0], [1, 0], [0, 1], [-2, 0], [2, 0], [0, 2]];
 

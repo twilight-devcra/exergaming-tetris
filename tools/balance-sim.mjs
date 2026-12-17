@@ -1,27 +1,44 @@
 // 밸런스 측정(js/bridge/balance.js)을 봇으로 해 본다.
 //   node tools/balance-sim.mjs [판 수] [실력 칸 0~6] [빠듯함 칸 0~4]
 //     관리자가 하는 것과 같은 판 (혼자, 2분, 물·위험 없음)을 봇이 하고, 잰 것과 마지막 판의 추천 값을 찍는다.
+//   node tools/balance-sim.mjs hazards [판 수]
+//     위험 요소 측정 (혼자, 위험 없는 20초 뒤 30초마다 안개 → 괴상한 조각 → 바위 두 바퀴)을 봇이 하고, 위험마다 몇 초어치 손해인지 찍는다.
 //   node tools/balance-sim.mjs calibrate [판 수] [초]
 //     TEAM_FROM_SOLO 를 다시 잰다: 봇이 혼자 (밸런스 측정 그대로) 쌓는 빠르기 대 팀 2~6명이 (위험 요소 기본값으로) [초] 동안 쌓는 빠르기
 import { BridgeGame } from '../js/bridge/bridge-game.js';
 import { BridgeBot } from '../js/bridge/bot.js';
 import { BRIDGE_DEFAULTS, TOWER_TUNING } from '../js/bridge/rules.js';
 import { tuningId, fieldDefault } from '../js/tuning.js';
-import { BALANCE_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, TEAM_FROM_SOLO, measureBalance, recommendTower, soloPace } from '../js/bridge/balance.js';
+import { BALANCE_SECONDS, HAZARD_NAMES, balanceSettings, hazardSummary, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, TEAM_FROM_SOLO, measureBalance, recommendTower, soloPace } from '../js/bridge/balance.js';
 
 const STEP = 1 / 30;
 const TARGET = 60;
 
 // 물 없이 seconds 초 동안 봇만으로 한 판. 반환: 끝난 판
-function play({ team, hazards, seconds, seed }) {
+function play({ team, hazards, seconds, seed, balance = { seconds } }) {
   const game = new BridgeGame({ targetRpm: TARGET, bridgeTeam: team, bridgeLatencyMs: team > 1 ? 150 : 0, bridgeHazards: hazards, bridgeLevel: 0,
-    balance: { seconds } }, seed, { headless: true });
+    balance }, seed, { headless: true });
   const me = new BridgeBot(game.me, { skill: 1, random: Math.random });
   while (!game.over) game.update(STEP, me.actions(STEP), me.ratio() * TARGET, 0);
   return game;
 }
 
-if (process.argv[2] === 'calibrate') {
+if (process.argv[2] === 'hazards') {
+  const runs = Number(process.argv[3] || 4);
+  const events = [];
+  for (let run = 0; run < runs; run++) {
+    const measure = measureBalance(play({ team: 1, hazards: true, seed: 300 + run * 41, balance: balanceSettings('hazards') }));
+    const report = measure.hazardReport;
+    events.push(...report.events);
+    const kinds = Object.entries(report.kinds).map(([kind, row]) =>
+      `${HAZARD_NAMES[kind]} ${row.lostSeconds.toFixed(1)}초 (구멍 ${row.holes >= 0 ? '+' : ''}${row.holes.toFixed(1)}, 비움 ${row.wipes.toFixed(1)})`);
+    console.log(`판 ${run + 1}: 위험 없는 ${report.cleanSeconds.toFixed(0)}초 분당 ${(report.cleanPace * 60).toFixed(1)}줄 · ${kinds.join(' · ')}`);
+  }
+  for (const [kind, row] of Object.entries(hazardSummary(events))) {
+    console.log(`모두 ${HAZARD_NAMES[kind]} (${row.count}번): 한 번에 ${row.lost.mean.toFixed(1)} ± ${row.lost.error.toFixed(1)}초어치 손해${row.sure ? '' : ' (0과 구별 안 됨)'},`
+      + ` 구멍 ${row.holes.mean.toFixed(1)} ± ${row.holes.error.toFixed(1)}, 비움 ${row.wipes.toFixed(2)}`);
+  }
+} else if (process.argv[2] === 'calibrate') {
   const runs = Number(process.argv[3] || 8);
   const seconds = Number(process.argv[4] || 240);
   const rate = (team, hazards) => {
