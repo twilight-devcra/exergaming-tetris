@@ -7,7 +7,7 @@ import { PhonePedalHost, PHONE_PROTOCOL } from './pedal/phone-link.js';
 import { qrSvg } from './qr.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
-import { TOWER_TUNING, BRIDGE_DEFAULTS, BRIDGE, cleanTowerTuning } from './bridge/rules.js';
+import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
 import {
   BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, HAZARD_NAMES, HAZARD_TEST,
   balanceSettings, measureBalance, recommendTower, hazardSummary, hazardSignature,
@@ -1294,11 +1294,11 @@ const App = {
     else this.phoneHost.start();
   },
 
-  // 휴대폰 RPM 을 게임 RPM 으로: 빠르게 재기에서 잰 빠르기가 게임의 최고 (목표 × BRIDGE.MAX_RATIO) 가 되게 줄인다.
+  // 휴대폰 RPM 을 게임 RPM 으로: 빠르게 재기에서 잰 빠르기가 목표 RPM (페달 막대가 꽉 차는 빠르기) 이 되게 줄인다.
   // 휴대폰 동작은 페달보다 쉬워서, 그대로 쓰면 금방 최고 빠르기가 된다. 재지 않았으면 그대로
   phoneScale() {
     const fast = this.phoneHost?.phone?.fast;
-    return fast > 0 ? (this.simulatorTarget() * BRIDGE.MAX_RATIO) / fast : 1;
+    return fast > 0 ? this.simulatorTarget() / fast : 1;
   },
 
   bindPhoneCalibration() {
@@ -1464,8 +1464,7 @@ const App = {
     const reply = await this.waitCalibration(3000);
     if (!reply || !(reply.fast > 0)) return { ok: false, text: '2. 빠르게: 휴대폰에서 답이 없어요. 휴대폰 페이지를 새로 고쳐 보세요.' };
     const target = this.simulatorTarget();
-    const atTarget = Math.round((fast * target) / (target * BRIDGE.MAX_RATIO));
-    return { ok: true, text: `2. 빠르게: ${Math.round(fast)} RPM. 이제 휴대폰 ${Math.round(fast)} RPM 이 게임의 최고 (${Math.round(target * BRIDGE.MAX_RATIO)} RPM, 목표의 ${Math.round(BRIDGE.MAX_RATIO * 100)}%) 이고, 목표 ${target} RPM 은 휴대폰 ${atTarget} RPM 이에요. 휴대폰에 저장했어요.` };
+    return { ok: true, text: `2. 빠르게: ${Math.round(fast)} RPM. 이제 휴대폰 ${Math.round(fast)} RPM 이 게임의 목표 ${target} RPM 이에요 (페달 막대가 꽉 차요). 휴대폰에 저장했어요.` };
   },
 
   // 휴대폰 페이지가 이 게임과 다른 (예전) 코드다: 열어 둔 탭은 새로 고치기 전까지 예전 코드가 돈다
