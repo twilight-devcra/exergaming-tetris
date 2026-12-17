@@ -10,9 +10,10 @@ export const BRIDGE = {
   VISIBLE_ROWS: 18,
   HIDDEN_ROWS: 2,
   // 낙하: 페달만 정한다. 초당 줄 = CREEP + PEDAL × 기어. 아래 키(빨리 내리기)도 세게 떨어뜨리기도 없다
-  // 기어 = 페달 비율을 GEAR_SECONDS 시정수로 따라가는 값 (약 최근 4초의 평균). 페달은 관성이 있어 블록마다 늦추고 높일 수 없다.
+  // 기어 = 페달 비율을 GEAR_SECONDS 시정수로 따라가는 값 (약 최근 2초의 평균). 페달은 관성이 있어 블록마다 늦추고 높일 수 없다.
+  // 2초였다: 휴대폰 페달로 해 보니 박자를 바꾼 것이 낙하에 보이기까지 너무 오래 걸려 1초로 (관리 화면에서 바꾼다)
   // 따라가는 페달 비율은 MAX_RATIO 에서 자른다: 그보다 빨리 밟아도 (A/D 키를 마구 눌러도) 기어가 MAX 위로 쌓여 오래 버티지 않는다
-  GEAR_SECONDS: 2,
+  GEAR_SECONDS: 1,
   CREEP_ROWS: 0.3,
   PEDAL_ROWS: 4.5,
   MAX_RATIO: 1.4,
@@ -84,6 +85,7 @@ export const TOWER_TUNING = [
   { key: 'GAPS_BY_TEAM', index: 6, label: '빈칸이 있어도 줄이 지워지는 개수 (6명)', unit: '칸', min: 0, max: 4, step: 1 },
   { key: 'CREEP_ROWS', label: '기본 낙하 속도', unit: '줄/초', note: '페달을 밟지 않아도 이 속도로 떨어져요', min: 0, max: 3, step: 0.05 },
   { key: 'PEDAL_ROWS', label: '페달로 더해지는 낙하 속도', unit: '줄/초', note: '목표 RPM으로 밟을 때 기본 속도에 더해져요', min: 0.5, max: 12, step: 0.1 },
+  { key: 'GEAR_SECONDS', label: '페달 반응 시간', unit: '초', note: '낙하 속도가 바뀐 페달을 따라가는 시간 (이만큼 지나면 63%). 짧을수록 빨리 반응하고, 페달 값의 흔들림도 더 보여요', min: 0.3, max: 4, step: 0.1 },
   { group: '위험 요소 (마법사)' },
   { key: 'HAZARD_FIRST', label: '첫 위험 요소가 나오기까지', unit: '초', min: 3, max: 180, step: 1 },
   { key: 'HAZARD_EVERY', index: 0, label: '위험 요소 간격 최소 (초반)', unit: '초', min: 4, max: 120, step: 1 },

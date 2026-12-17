@@ -26,6 +26,10 @@ const BIG_JUMP = 1.8;                // 1.8배 넘게 뛰면 (두 배·절반 �
 const BIG_UP_CONFIRM_MS = 1500;
 const BIG_DOWN_CONFIRM_MS = 3000;    // 떨어지는 쪽은 더 오래: 박자를 바꾸는 동안은 옛 박자와 새 박자의 공배수 (더 긴 주기) 가 잘 맞아 보인다.
                                      // 정말 멈추면 흔들림 크기로 바로 0 이 된다
+const FINE_RANGE = [0.55, 1.7];      // 빠른 읽기: 마지막 한 바퀴의 길이를 지금 박자의 이 배수 안에서 찾는다 (절반·두 배는 들어가지 않는다)
+const FINE_MATCH = 0.5;              // 마지막 한 바퀴가 그 앞과 이만큼은 닮아야 빠른 읽기를 쓴다
+const FINE_READS = 3;                // 빠른 읽기 세 번의 가운데 값
+const REANCHOR_MS = 2500;            // 넓은 창이 이만큼 계속 다른 박자를 말하면 그쪽으로 옮긴다
 const MATCH_SECONDS = 1.5;           // 닮은 정도 (자기 상관) 는 읽을 때마다 이만큼 평균한다: 우연히 두 주기가 더 닮아 보이는 것을 누른다
 const MIN_PERIOD_MS = 200;           // 되풀이 주기: 300회/분 (한 바퀴에 두 번 흔들리면 150 RPM) …
 const MAX_PERIOD_MS = 2000;          // … 30회/분
@@ -53,6 +57,38 @@ export function correlate(x) {
     r[lag] = a && b ? sum / Math.sqrt(a * b) : 0;
   }
   return r;
+}
+
+// 빠른 읽기: x 의 마지막 한 주기 (reference 칸) 를 lag 만큼 앞과 견주어, 가장 닮은 lag (= 마지막 한 바퀴의 길이) 를 찾는다.
+// 범위를 reference 의 FINE_RANGE 배로 묶어 절반·두 배로 건너뛰지 않는다. → { lag, match } 또는 null
+// length = 견줄 길이 (칸, 기본 가장 짧을 수 있는 한 바퀴): 박자가 빨라진 뒤에도 마지막 한 바퀴만 보게. 찾은 길이로 한 번 더 잰다
+export function fineLag(x, reference, length = FINE_RANGE[0] * reference) {
+  const n = x.length;
+  length = Math.max(5, Math.round(length));
+  const low = Math.max(MIN_LAG, Math.floor(FINE_RANGE[0] * reference));
+  const high = Math.min(Math.ceil(FINE_RANGE[1] * reference), n - length - 2);
+  if (high <= low + 1) return null;
+  const segment = x.slice(n - length);
+  const segMean = segment.reduce((sum, value) => sum + value, 0) / length;
+  const r = [];
+  for (let lag = low - 1; lag <= high + 1; lag++) {
+    const other = x.slice(n - length - lag, n - lag);
+    const otherMean = other.reduce((sum, value) => sum + value, 0) / length;
+    let sum = 0, a = 0, b = 0;
+    for (let i = 0; i < length; i++) {
+      const p = segment[i] - segMean;
+      const q = other[i] - otherMean;
+      sum += p * q;
+      a += p * p;
+      b += q * q;
+    }
+    r[lag] = a && b ? sum / Math.sqrt(a * b) : 0;
+  }
+  let best = low;
+  for (let lag = low; lag <= high; lag++) if (r[lag] > r[best]) best = lag;
+  const curve = r[best - 1] - 2 * r[best] + r[best + 1];
+  const shift = curve < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (r[best - 1] - r[best + 1]) / curve)) : 0;
+  return { lag: best + shift, match: r[best] };
 }
 
 // 자기 상관 r 에서 되풀이 주기 (칸 수, 소수) 를 찾는다. previous = 앞서 찾은 주기 (칸 수) 또는 null
@@ -103,7 +139,7 @@ export class MotionCadence {
     this.shape = 0;
     this.lastT = null;
     this.history = [];         // [t, 신호] 최근 WINDOW_MS
-    this.period = null;        // 앞서 찾은 되풀이 주기 (칸 수)
+    this.period = null;        // 넓은 창이 정한 되풀이 주기 (칸 수): 빠른 읽기가 이 둘레에서만 찾는다
     this.lastRpm = 0;
     this.lastRpmT = null;
     this.good = 0;             // 마지막으로 믿은 RPM 과 그때
@@ -112,6 +148,8 @@ export class MotionCadence {
     this.movingSince = null;
     this.match = null;         // 평균한 자기 상관
     this.matchT = null;
+    this.fine = [];            // 최근 빠른 읽기 (칸 수)
+    this.disagreeSince = null;
     this.revolutions = 0;
     this.amplitude = 0;        // 최근 RECENT_MS 의 흔들림 (RMS). 화면에 신호 세기로 보인다
     this.threshold = this.calibration ? 0.3 * this.calibration.rms : MIN_AMPLITUDE;
@@ -182,7 +220,37 @@ export class MotionCadence {
     this.matchT = t;
     const found = findPeriod(this.match, this.period);
     if (!found) return t - this.goodT < HOLD_MS ? this.good : 0;
-    const rpm = 60000 / (found.lag * STEP_MS * this.cyclesPerRev);
+    // 넓은 창은 '어느 박자인가' (두 배·절반이 아닌가) 를 정한다. 그 둘레에서 마지막 한 바퀴의 길이를 재면
+    // 박자가 바뀐 것이 한 바퀴쯤 뒤에 보인다 (넓은 창은 옛 박자가 창에서 빠질 때까지 몇 초 걸린다)
+    const all = history.filter(([time]) => time >= this.movingSince - 500).map(([time, , shape]) => [time, shape]);
+    const x = resample(all, all[0][0], all[all.length - 1][0]);
+    // 빠른 읽기가 묶이는 박자 (닻): 넓은 창이 앞의 닻이나 빠른 읽기와 맞을 때만 옮긴다. 박자를 바꾸는 동안 넓은 창은
+    // 잠깐 옛 박자와 새 박자의 공배수를 말한다. 그래도 REANCHOR_MS 넘게 계속 다르면 옮긴다 (정말 다른 박자)
+    let anchor = this.period ?? found.lag;
+    const near = (a, b) => Math.abs(Math.log(a / b)) < JUMP;
+    const lastFine = this.fine.length ? this.fine[this.fine.length - 1] : null;
+    if (near(found.lag, anchor) || (lastFine && near(found.lag, lastFine))) {
+      anchor = found.lag;
+      this.disagreeSince = null;
+    } else {
+      this.disagreeSince ??= t;
+      if (t - this.disagreeSince > REANCHOR_MS) {
+        anchor = found.lag;
+        this.disagreeSince = null;
+        this.fine = [];
+      }
+    }
+    let fine = fineLag(x, anchor);
+    if (fine) fine = fineLag(x, anchor, fine.lag) || fine; // 찾은 한 바퀴 길이로 다시
+    let lag = anchor;
+    if (fine && fine.match >= FINE_MATCH) {
+      this.fine.push(fine.lag);
+      if (this.fine.length > FINE_READS) this.fine.shift();
+      lag = [...this.fine].sort((a, b) => a - b)[Math.floor(this.fine.length / 2)];
+    } else {
+      this.fine = [];
+    }
+    const rpm = 60000 / (lag * STEP_MS * this.cyclesPerRev);
     if (this.good > 0 && Math.abs(Math.log(rpm / this.good)) > JUMP) {
       // 크게 바뀌었다: 다음 번에도 비슷해야 믿는다. 1.8배 넘게 뛰었으면 더 오래
       const big = Math.max(rpm, this.good) / Math.min(rpm, this.good) >= BIG_JUMP;
@@ -193,7 +261,7 @@ export class MotionCadence {
       if (!same || t - this.pending.since < needed) return this.good;
     }
     this.pending = null;
-    this.period = found.lag;
+    this.period = anchor; // 빠른 읽기는 닻에 묶는다: 빠른 읽기만 따라가면 절반·두 배로 조금씩 흘러간다
     this.good = rpm;
     this.goodT = t;
     return rpm;
@@ -205,6 +273,8 @@ export class MotionCadence {
     this.pending = null;
     this.movingSince = null;
     this.match = null;
+    this.fine = [];
+    this.disagreeSince = null;
     return 0;
   }
 }
