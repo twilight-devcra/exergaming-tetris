@@ -7,7 +7,7 @@
   <title>페달 블록 · 휴대폰 페달</title>
   <link rel="icon" href="data:,">
   <style>
-    /* 휴대폰 페달: 휴대폰의 움직임 센서로 페달을 흉내 낸다 (js/pedal/motion-cadence.js, js/pedal/phone-link.js) */
+    /* 휴대폰 페달: 휴대폰은 센서만 한다. 보정과 확인은 게임 화면 (PC) 에서 (js/pedal/motion-cadence.js, js/pedal/phone-link.js) */
     :root {
       --bg: #0b1016; --panel: #121b26; --edge: rgba(255, 255, 255, 0.12);
       --text: #ece8e1; --quiet: #8a96a3; --accent: #22e5ff; --good: #b8ff3d; --warn: #ffb020; --danger: #ff3b5c;
@@ -27,30 +27,18 @@
       background: #070b10; border: 1px solid var(--edge); border-radius: 6px; padding: 8px; }
     input:focus { outline: none; border-color: var(--accent); }
     button { font: inherit; font-weight: 700; color: #04161a; background: var(--accent); border: 0; border-radius: 6px; padding: 10px 18px; }
-    button.plain { color: var(--text); background: transparent; border: 1px solid var(--edge); }
-    button.wide { width: 100%; margin-top: 10px; }
+    button.big { width: 100%; padding: 18px; font-size: 18px; margin-top: 14px; }
+    button:disabled { opacity: 0.35; }
     .status { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--quiet); flex: none; }
     .dot.on { background: var(--good); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--danger); }
-    .rpm { font-size: 72px; font-weight: 900; line-height: 1; text-align: center; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
-    .rpm small { font-size: 18px; font-weight: 700; color: var(--quiet); }
-    .stats { display: flex; justify-content: space-between; color: var(--quiet); font-size: 13px; margin-top: 10px; }
-    .meter { height: 8px; background: #070b10; border-radius: 4px; overflow: hidden; margin-top: 4px; }
-    .meter div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
-    ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; }
+    .live { display: flex; justify-content: space-between; align-items: baseline; color: var(--quiet); font-size: 13px; }
+    .live strong { color: var(--text); font-size: 22px; }
     .warn { color: var(--warn); }
-    .bad-text { color: var(--danger); }
-    /* 보정: 박자 */
-    .beat-box { text-align: center; margin-top: 12px; }
-    .beat { width: 96px; height: 96px; margin: 0 auto; border-radius: 50%; border: 3px solid var(--accent); display: flex; align-items: center; justify-content: center;
-      font-size: 30px; font-weight: 900; transition: background 0.08s; }
-    .beat.flash { background: var(--accent); color: #04161a; }
-    .beat.count { border-color: var(--warn); }
-    .beat.count.flash { background: var(--warn); }
     /* 화면 잠금: 검은 화면, 터치는 모두 무시하고 길게 누를 때만 푼다 */
     .lock { position: fixed; inset: 0; z-index: 100; background: #000; color: #3a4550; display: flex; flex-direction: column; align-items: center;
       justify-content: center; gap: 14px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-    .lock .rpm { color: #46525e; font-size: 56px; }
+    .lock .rpm { color: #46525e; font-size: 56px; font-weight: 900; line-height: 1; }
     .lock .unlock { width: 180px; height: 4px; background: #11171d; border-radius: 2px; overflow: hidden; }
     .lock .unlock div { height: 100%; width: 0; background: #46525e; }
   </style>
@@ -58,53 +46,27 @@
 <body>
 <main>
   <h1>휴대폰 페달</h1>
-  <p class="quiet small">페달 센서가 없을 때, 휴대폰의 움직임 센서로 페달을 대신합니다. 시험용입니다.</p>
+  <p class="quiet small">휴대폰의 움직임 센서로 페달을 대신합니다. 보정과 확인은 게임 화면에서 합니다.</p>
 
   <div id="unsupported" class="card warn hidden"></div>
 
   <div class="card">
-    <p class="small quiet">게임 화면 왼쪽 위 페달 시뮬레이터의 <strong>휴대폰 연결</strong>을 누르면 QR 코드와 번호 네 자리가 나옵니다.</p>
-    <form id="join-form" class="row" style="margin-top:8px">
+    <form id="join-form" class="row">
       <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">
       <button id="join" type="submit">연결</button>
     </form>
-    <div class="status"><span id="dot" class="dot"></span><span id="status">번호를 넣고 연결을 누르세요. 번호 없이 누르면 센서만 시험합니다.</span></div>
+    <div class="status"><span id="dot" class="dot"></span><span id="status">게임 화면의 번호를 넣고 연결을 누르세요.</span></div>
+    <button id="lock" class="big" type="button" disabled>화면 잠금</button>
+    <p class="small quiet">잠그면 화면이 검게 바뀌고 터치를 받지 않습니다. 2초 길게 누르면 풀립니다. 휴대폰의 잠금 버튼으로 화면을 끄면 센서가 멈추니 이것을 쓰세요.</p>
   </div>
 
   <div class="card">
-    <div class="rpm"><span id="rpm">0</span> <small>RPM</small></div>
-    <div class="stats"><span>바퀴 <strong id="revs">0</strong></span><span id="mode">보정 안 함</span></div>
-    <div class="small quiet" style="margin-top:10px">움직임 세기 <span id="still" class="hidden">· 가만히 있음으로 봅니다</span></div>
-    <div class="meter"><div id="meter"></div></div>
-    <button id="lock" class="plain wide" type="button">화면 잠금 (터치 막기)</button>
-  </div>
-
-  <div class="card">
-    <strong>동작 맞추기 (보정)</strong>
-    <p class="small quiet">쓰려는 동작을 박자에 맞춰 10초 동안 되풀이하면, 그 동작만 잘 세도록 맞춥니다. 한 박자가 한 바퀴입니다 (1초에 한 번, 60 RPM). 박자는 소리로도 나옵니다.</p>
-    <div id="calib-box" class="beat-box hidden">
-      <div id="beat" class="beat"></div>
-      <p id="calib-step" class="small"></p>
-    </div>
-    <p id="calib-result" class="small"></p>
-    <div class="row" style="margin-top:6px">
-      <button id="calib-start" type="button" style="flex:1">보정 시작</button>
-      <button id="calib-clear" class="plain" type="button">보정 지우기</button>
-    </div>
-  </div>
-
-  <div class="card small">
-    <strong>쓰는 법</strong>
-    <ol>
-      <li><strong>자전거:</strong> 휴대폰을 허벅지 위에 두고 (주머니나 밴드) 페달을 밟습니다. 허벅지가 한 번 오르내릴 때가 한 바퀴입니다.</li>
-      <li><strong>자전거가 없으면:</strong> 휴대폰을 손에 쥐고 페달처럼 작은 원을 그리거나, 손목을 돌립니다. 다른 동작도 됩니다: 먼저 보정하세요.</li>
-      <li>화면을 끄면 브라우저가 센서를 멈춥니다. 대신 <strong>화면 잠금</strong>을 쓰세요: 화면이 검게 바뀌고 터치를 받지 않습니다. 풀 때는 2초 길게 누릅니다.</li>
-    </ol>
+    <div class="live"><span>지금 <strong id="rpm">0</strong> RPM</span><span id="mode">보정 안 함</span></div>
   </div>
 </main>
 
 <div id="lock-screen" class="lock hidden">
-  <div class="rpm"><span id="lock-rpm">0</span> <small>RPM</small></div>
+  <div class="rpm"><span id="lock-rpm">0</span></div>
   <div id="lock-status" class="small"></div>
   <div class="small">2초 동안 길게 눌러 풀기</div>
   <div class="unlock"><div id="unlock-bar"></div></div>
@@ -116,9 +78,6 @@
 
   const $ = (id) => document.getElementById(id);
   const CALIBRATION_KEY = 'pedalblocks.phoneCalibration';
-  const BEAT_MS = 1000;
-  const COUNT_IN = 3;        // 시작 전에 세는 박자
-  const RECORD_BEATS = 12;   // 앞 2초는 평균이 자리 잡는 동안이라 버린다: 실제로 보는 것은 10초
   const UNLOCK_MS = 2000;
 
   let calibration = null;
@@ -128,7 +87,7 @@
   let lastMotion = 0;
   let wakeLock = null;
   let recording = null;      // 보정하는 동안 모으는 [t, ax, ay, az, α, β, γ]
-  let connection = { kind: '', text: '' };
+  let recordTimer = null;
 
   const params = new URLSearchParams(location.hash.slice(1) || location.search);
   if (params.get('code')) $('code').value = params.get('code').replace(/\D/g, '').slice(0, 4);
@@ -143,7 +102,6 @@
   }
 
   function setStatus(kind, text) {
-    connection = { kind, text };
     $('dot').className = `dot ${kind}`;
     $('status').textContent = text;
     $('lock-status').textContent = text;
@@ -155,6 +113,9 @@
       else if (state === 'joined') setStatus(pcHere ? 'on' : 'wait', pcHere ? `게임과 연결됐어요 (${client.room}번)` : `${client.room}번 방에 들어왔지만 게임 화면이 지금 연결돼 있지 않아요`);
       else if (state === 'no-room') setStatus('bad', '그 번호가 없어요. 게임 화면의 번호를 다시 확인하세요.');
       else if (state === 'lost') setStatus('bad', '연결이 끊겼어요. 다시 연결하고 있어요…');
+    },
+    onMessage(data) {
+      if (data.p === 'calibrate') onCalibrate(data);
     },
   });
 
@@ -194,95 +155,49 @@
     event.preventDefault();
     if (!await startSensor()) return;
     const code = $('code').value.replace(/\D/g, '');
-    if (code.length === 4) client.join(code);
-    else if (code.length) setStatus('bad', '번호는 네 자리예요.');
-    else setStatus('wait', '센서만 시험하는 중 (게임과 연결하지 않음)');
+    if (code.length === 4) {
+      client.join(code);
+      $('lock').disabled = false;
+    } else {
+      setStatus('bad', '번호는 네 자리예요.');
+    }
   });
 
-  // ---------- 보정 ----------
-  let audio = null;
-  function click(high) {
-    if (!audio) return;
-    const oscillator = audio.createOscillator();
-    const gain = audio.createGain();
-    oscillator.frequency.value = high ? 1320 : 880;
-    gain.gain.setValueAtTime(0.25, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.06);
-    oscillator.connect(gain).connect(audio.destination);
-    oscillator.start();
-    oscillator.stop(audio.currentTime + 0.07);
+  // ---------- 보정: 게임 화면이 박자를 보이고, 휴대폰은 그동안 기록해 셈한 결과만 보낸다 ----------
+  function showMode() {
+    $('mode').textContent = calibration ? `보정됨 · 한 바퀴에 ${calibration.cyclesPerRev}번 흔들림` : '보정 안 함';
   }
+  showMode();
 
-  function showCalibration() {
-    if (calibration) {
-      const swings = calibration.cyclesPerRev === 1 ? '한 바퀴에 한 번 흔들림' : `한 바퀴에 ${calibration.cyclesPerRev}번 흔들림`;
-      $('mode').textContent = `보정됨 · ${swings}`;
-      $('calib-clear').disabled = false;
-    } else {
-      $('mode').textContent = '보정 안 함';
-      $('calib-clear').disabled = true;
-    }
-  }
-
-  const CALIBRATION_ERRORS = {
-    'too-short': '기록이 너무 짧아요. 센서 값이 제대로 오지 않았어요.',
-    still: '움직임이 거의 없었어요. 조금 더 크게 움직여 주세요.',
-    irregular: '움직임이 고르지 않았어요. 박자에 맞춰 같은 동작을 되풀이해 주세요.',
-    'too-slow': '박자보다 느렸어요. 소리 한 번에 동작 한 번이에요.',
-    'off-beat': '박자와 맞지 않았어요. 소리 한 번에 동작 한 번 (한 바퀴) 이에요.',
-  };
-
-  $('calib-start').addEventListener('click', async () => {
-    if (recording) return;
-    if (!await startSensor()) return;
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
-    audio.resume?.();
-    $('calib-start').disabled = true;
-    $('calib-clear').disabled = true;
-    $('calib-box').classList.remove('hidden');
-    $('calib-result').textContent = '';
-    const beat = $('beat');
-    const total = COUNT_IN + RECORD_BEATS;
-    const started = performance.now();
-    for (let i = 0; i < total; i++) {
-      const counting = i < COUNT_IN;
-      if (i === COUNT_IN) recording = [];
-      beat.classList.toggle('count', counting);
-      beat.textContent = counting ? String(COUNT_IN - i) : String(i - COUNT_IN + 1);
-      $('calib-step').textContent = counting ? '준비: 다음 박자부터 동작을 시작하세요' : `박자에 맞춰 되풀이하세요 (${RECORD_BEATS - (i - COUNT_IN)}초 남음)`;
-      beat.classList.add('flash');
-      click(!counting);
-      setTimeout(() => beat.classList.remove('flash'), 120);
-      // 박자가 밀리지 않게 시작 시각을 기준으로 기다린다
-      await new Promise((resolve) => setTimeout(resolve, started + (i + 1) * BEAT_MS - performance.now()));
-    }
-    const samples = recording;
+  function onCalibrate(data) {
+    clearTimeout(recordTimer);
     recording = null;
-    $('calib-box').classList.add('hidden');
-    $('calib-start').disabled = false;
-    const result = calibrateMotion(samples, BEAT_MS);
-    if (result.error) {
-      $('calib-result').className = 'small bad-text';
-      $('calib-result').textContent = `보정하지 못했어요: ${CALIBRATION_ERRORS[result.error] || result.error} 이전 설정을 그대로 씁니다.`;
-    } else {
-      calibration = { direction: result.direction, rms: result.rms, cyclesPerRev: result.cyclesPerRev, periodMs: result.periodMs, quality: result.quality, at: Date.now() };
-      localStorage.setItem(CALIBRATION_KEY, JSON.stringify(calibration));
-      cadence = new MotionCadence(calibration);
-      $('calib-result').className = 'small';
-      $('calib-result').textContent = `보정했어요. 같은 기록을 다시 세어 보니 ${Math.round(result.counted)}바퀴 (박자는 ${Math.round(result.expected)}번). 고른 정도 ${Math.round(result.quality * 100)}%. 이 휴대폰에 저장했어요.`;
+    if (data.op === 'clear') {
+      calibration = null;
+      localStorage.removeItem(CALIBRATION_KEY);
+      cadence = new MotionCadence(null);
+      showMode();
+      client.toPc({ p: 'calibration', cleared: true });
+    } else if (data.op === 'start') {
+      if (!sensing || !lastMotion) return client.toPc({ p: 'calibration', error: 'no-sensor' });
+      const beatMs = Math.max(300, Math.min(3000, Number(data.beatMs) || 1000));
+      const ms = Math.max(5000, Math.min(30000, Number(data.ms) || 12000));
+      recording = [];
+      recordTimer = setTimeout(() => {
+        const samples = recording;
+        recording = null;
+        const result = calibrateMotion(samples, beatMs);
+        if (!result.error) {
+          calibration = { direction: result.direction, rms: result.rms, cyclesPerRev: result.cyclesPerRev, periodMs: result.periodMs, quality: result.quality, at: Date.now() };
+          localStorage.setItem(CALIBRATION_KEY, JSON.stringify(calibration));
+          cadence = new MotionCadence(calibration);
+          showMode();
+        }
+        const { direction, ...summary } = result; // 방향 벡터는 휴대폰에만 둔다
+        client.toPc({ p: 'calibration', ...summary });
+      }, ms);
     }
-    showCalibration();
-  });
-
-  $('calib-clear').addEventListener('click', () => {
-    calibration = null;
-    localStorage.removeItem(CALIBRATION_KEY);
-    cadence = new MotionCadence(null);
-    $('calib-result').className = 'small';
-    $('calib-result').textContent = '보정을 지웠어요. 가장 크게 흔들리는 축을 씁니다.';
-    showCalibration();
-  });
-  showCalibration();
+  }
 
   // ---------- 화면 잠금 ----------
   // 화면을 끄면 센서가 멈추므로, 켜 둔 채 검게 덮고 터치를 받지 않는다. 2초 길게 누르면 푼다
@@ -291,9 +206,7 @@
   let unlockStart = 0;
 
   $('lock').addEventListener('click', async () => {
-    await startSensor();
     lockScreen.classList.remove('hidden');
-    $('lock-status').textContent = connection.text;
     try { await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch { /* 전체 화면이 안 되면 덮기만 */ }
   });
 
@@ -325,16 +238,14 @@
   lockScreen.addEventListener('contextmenu', (event) => event.preventDefault());
 
   // ---------- 매 0.25초: 화면과 게임에 RPM ----------
+  const round2 = (value) => Math.round(value * 100) / 100;
   setInterval(() => {
     const now = performance.now();
     // devicemotion 의 timeStamp 와 performance.now() 는 같은 시계다
     const rpm = sensing && now - lastMotion < 1000 ? cadence.rpm(now) : 0;
     $('rpm').textContent = Math.round(rpm);
     $('lock-rpm').textContent = Math.round(rpm);
-    $('revs').textContent = cadence.revolutions;
-    $('meter').style.width = `${Math.min(100, cadence.amplitude / 4 * 100)}%`;
-    $('still').classList.toggle('hidden', !sensing || cadence.amplitude >= cadence.threshold);
-    client.sendRpm(rpm, cadence.revolutions);
+    client.sendRpm(rpm, cadence.revolutions, { amp: round2(cadence.amplitude), thr: round2(cadence.threshold), cal: calibration?.cyclesPerRev || 0 });
   }, PHONE_SEND_MS);
 </script>
 </body>

@@ -1,6 +1,11 @@
 // 휴대폰을 페달 대신 쓴다: 게임 PC 와 휴대폰(phone.html)이 중계(relay/relay.js)의 숨은 방 하나로 이야기한다.
 // PC 가 'phone-pedal' 방을 만들어 번호 네 자리를 보이고, 휴대폰이 그 번호로 들어와 RPM 을 PHONE_SEND_MS 마다 보낸다.
 // 중계는 바꾸지 않았다: 방 정보(info)를 보내지 않으니 방 목록에는 보이지 않는다.
+// 휴대폰은 RPM 을 스스로 셈하고 그 결과만 보낸다 (센서 값은 휴대폰 밖으로 나가지 않는다). 메시지 (data):
+//   휴대폰 → PC  { p: 'pedal', rpm, revs, amp, thr, cal }   amp = 흔들림 크기, thr = 가만히 있음 문턱, cal = 보정한 한 바퀴의 흔들림 수 (0 = 보정 안 함)
+//                { p: 'calibration', …calibrateMotion 의 요약 } 또는 { p: 'calibration', error } 또는 { p: 'calibration', cleared: true }
+//   PC → 휴대폰  { p: 'calibrate', op: 'start', beatMs, ms }  지금부터 ms 동안 기록해 보정한다 (박자와 안내는 PC 화면이 한다)
+//                { p: 'calibrate', op: 'cancel' | 'clear' }
 // 중계는 게임과 같다 (relayUrlFor): GitHub Pages 면 공용 중계, node server.js 면 그 서버 (같은 와이파이의 휴대폰은 http://PC주소:포트 로 연다).
 // 아이폰은 HTTPS 페이지에서만 움직임 센서를 쓸 수 있어 GitHub Pages 로 연다. 안드로이드 크롬은 http 로도 된다.
 import { relayUrlFor } from '../raid/session.js';
@@ -62,11 +67,18 @@ class RelayPeer {
 
 // 게임 PC 쪽. onState(state, detail): 'off' | 'connecting' | 'waiting' (detail = 번호) | 'paired' (detail = 번호) | 'lost'
 export class PhonePedalHost extends RelayPeer {
-  constructor({ url = phoneRelayUrl(), onRpm = () => {}, onState = () => {} } = {}) {
+  // onPhone(data): 'pedal' 을 뺀 휴대폰 메시지 (보정 결과). this.phone = 마지막 'pedal' 메시지
+  constructor({ url = phoneRelayUrl(), onRpm = () => {}, onState = () => {}, onPhone = () => {} } = {}) {
     super(url);
     this.onRpm = onRpm;
     this.onState = onState;
+    this.onPhone = onPhone;
     this.state = 'off';
+    this.phone = null;
+  }
+
+  toPhone(data) {
+    this.send({ t: 'send', to: '*', data });
   }
 
   start() {
@@ -109,21 +121,27 @@ export class PhonePedalHost extends RelayPeer {
       this.room = null; // 방이 사라졌다 (오래 비어 있었다): 새 번호
       this.send({ t: 'create', member: this.member, kind: PHONE_KIND });
     } else if (data.t === 'msg' && data.data?.p === 'pedal') {
+      this.phone = data.data;
       this.onRpm(Number(data.data.rpm));
+    } else if (data.t === 'msg' && data.data && typeof data.data === 'object') {
+      this.onPhone(data.data);
     }
   }
 
   members(list) {
     const phone = (list || []).some((member) => member.id !== this.member && member.connected);
+    if (!phone) this.phone = null;
     this.set(phone ? 'paired' : 'waiting');
   }
 }
 
 // 휴대폰 쪽. onState(state, detail): 'connecting' | 'joined' | 'no-room' | 'lost' | 'off'
 export class PhonePedalClient extends RelayPeer {
-  constructor({ url = phoneRelayUrl(), onState = () => {} } = {}) {
+  // onMessage(data): PC 가 보낸 메시지 ('calibrate')
+  constructor({ url = phoneRelayUrl(), onState = () => {}, onMessage = () => {} } = {}) {
     super(url);
     this.onState = onState;
+    this.onMessage = onMessage;
     this.pcHere = false;
   }
 
@@ -157,10 +175,17 @@ export class PhonePedalClient extends RelayPeer {
       this.wanted = false;
       this.socket?.close();
       this.onState('no-room');
+    } else if (data.t === 'msg' && data.data && typeof data.data === 'object') {
+      this.onMessage(data.data);
     }
   }
 
-  sendRpm(rpm, revolutions) {
-    this.send({ t: 'send', to: '*', data: { p: 'pedal', rpm: Math.round(rpm * 10) / 10, revs: revolutions } });
+  toPc(data) {
+    this.send({ t: 'send', to: '*', data });
+  }
+
+  // extra: { amp, thr, cal }
+  sendRpm(rpm, revolutions, extra = {}) {
+    this.toPc({ p: 'pedal', rpm: Math.round(rpm * 10) / 10, revs: revolutions, ...extra });
   }
 }

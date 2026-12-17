@@ -220,6 +220,25 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 #sim-phone-info a { color: var(--accent); }
 .sim-qr { width: 150px; margin: 2px auto 6px; }
 .sim-qr svg { display: block; width: 100%; height: auto; }
+/* 휴대폰 흔들림 크기: 가만히 있음 문턱 밑이면 주황 */
+.sim-meter { height: 6px; background: rgba(255,255,255,0.08); margin: 8px 0 4px; overflow: hidden; }
+.sim-meter div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+.sim-meter div.still { background: var(--warn); }
+.phone-calib { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(5,8,12,0.82); }
+.phone-calib .card { width: min(480px, 94vw); }
+.calib-live { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; margin: 16px 0 6px; font-size: 13px; color: var(--quiet); }
+.calib-live strong { color: var(--text); font-family: var(--hud-font); font-size: 20px; }
+.calib-live .sim-meter { margin: 0; }
+.calib-beat { width: 110px; height: 110px; margin: 18px auto 8px; border-radius: 50%; border: 3px solid var(--accent); display: flex; align-items: center;
+  justify-content: center; font-family: var(--hud-font); font-size: 36px; font-weight: 700; transition: background 0.08s; }
+.calib-beat.count { border-color: var(--warn); }
+.calib-beat.flash { background: var(--accent); color: #041017; }
+.calib-beat.count.flash { background: var(--warn); }
+.calib-step { text-align: center; min-height: 1.5em; margin: 4px 0; }
+.calib-result { min-height: 1.5em; font-size: 14px; }
+.calib-result.bad { color: var(--danger); }
+.calib-buttons { display: flex; gap: 8px; margin-top: 12px; }
+.calib-buttons button { flex: 1; }
 #sim-phone-info strong { color: var(--text); font-family: var(--hud-font); font-size: 20px; letter-spacing: 0.15em; }
 .settings-subtabs button.changed::after { content: " •"; color: #ffd76a; }
 .room-difficulty { display: flex; align-items: center; gap: 10px; margin: 12px 0; }

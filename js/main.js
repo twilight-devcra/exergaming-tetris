@@ -1273,6 +1273,7 @@ const App = {
     });
     $('#sim-slider').oninput = (event) => this.setAutoRpm(Number(event.target.value));
     $('#sim-phone').onclick = () => this.togglePhonePedal();
+    this.bindPhoneCalibration();
   },
 
   // 휴대폰 페달 (phone.html): 중계에 숨은 방을 만들고 번호를 보인다. 휴대폰이 들어와 있는 동안은 휴대폰 RPM 을 쓴다
@@ -1281,6 +1282,7 @@ const App = {
     if (!this.phoneHost) {
       this.phoneHost = new PhonePedalHost({
         onRpm: (rpm) => pedal.phoneFrame(rpm),
+        onPhone: (data) => { if (data.p === 'calibration') this.calibrationWaiter?.(data); },
         onState: (state, code) => {
           const paired = state === 'paired' || (state === 'lost' && pedal.phoneOn);
           if (paired !== pedal.phoneOn) pedal.setPhone(paired);
@@ -1290,6 +1292,134 @@ const App = {
     }
     if (this.phoneHost.wanted) this.phoneHost.stop();
     else this.phoneHost.start();
+  },
+
+  bindPhoneCalibration() {
+    $('#sim-phone-calib').onclick = () => {
+      $('#phone-calib').classList.remove('hidden');
+      $('#calib-result').textContent = '';
+      $('#calib-step').textContent = '';
+      $('#calib-beat').textContent = '';
+    };
+    $('#calib-close').onclick = () => {
+      if (this.calibrationRun) {
+        this.calibrationRun.cancelled = true;
+        this.phoneHost?.toPhone({ p: 'calibrate', op: 'cancel' });
+      }
+      $('#phone-calib').classList.add('hidden');
+    };
+    $('#calib-run').onclick = () => this.runPhoneCalibration();
+    $('#calib-clear').onclick = async () => {
+      this.phoneHost?.toPhone({ p: 'calibrate', op: 'clear' });
+      const reply = await this.waitCalibration(3000);
+      this.showCalibrationResult(reply?.cleared ? { text: '보정을 지웠어요. 휴대폰은 가장 크게 흔들리는 축을 씁니다.' } : { bad: true, text: '휴대폰에서 답이 없어요.' });
+    };
+  },
+
+  waitCalibration(ms) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { this.calibrationWaiter = null; resolve(null); }, ms);
+      this.calibrationWaiter = (data) => { clearTimeout(timer); this.calibrationWaiter = null; resolve(data); };
+    });
+  },
+
+  showCalibrationResult({ text, bad = false }) {
+    $('#calib-result').textContent = text;
+    $('#calib-result').classList.toggle('bad', bad);
+  },
+
+  // 세 박자를 센 뒤 휴대폰에 '지금부터 12초 기록' 을 보내고, 박자를 계속 보이고 들려준다. 휴대폰이 셈한 결과를 받아 보인다
+  async runPhoneCalibration() {
+    if (this.calibrationRun || this.phoneHost?.state !== 'paired') return;
+    const BEAT_MS = 1000;
+    const COUNT_IN = 3;
+    const RECORD_BEATS = 12;
+    const run = { cancelled: false };
+    this.calibrationRun = run;
+    this.calibrationAudio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const audio = this.calibrationAudio;
+    audio.resume?.();
+    const click = (high) => {
+      const oscillator = audio.createOscillator();
+      const gain = audio.createGain();
+      oscillator.frequency.value = high ? 1320 : 880;
+      gain.gain.setValueAtTime(0.25, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.06);
+      oscillator.connect(gain).connect(audio.destination);
+      oscillator.start();
+      oscillator.stop(audio.currentTime + 0.07);
+    };
+    $('#calib-run').disabled = true;
+    $('#calib-clear').disabled = true;
+    this.showCalibrationResult({ text: '' });
+    const beat = $('#calib-beat');
+    let reply = null;
+    const started = performance.now();
+    for (let i = 0; i < COUNT_IN + RECORD_BEATS && !run.cancelled; i++) {
+      const counting = i < COUNT_IN;
+      if (i === COUNT_IN) {
+        reply = this.waitCalibration((RECORD_BEATS + 5) * BEAT_MS);
+        this.phoneHost.toPhone({ p: 'calibrate', op: 'start', beatMs: BEAT_MS, ms: RECORD_BEATS * BEAT_MS });
+      }
+      beat.classList.toggle('count', counting);
+      beat.textContent = counting ? String(COUNT_IN - i) : String(i - COUNT_IN + 1);
+      $('#calib-step').textContent = counting ? '준비: 다음 박자부터 동작을 시작하세요' : `박자에 맞춰 되풀이하세요 (${RECORD_BEATS - (i - COUNT_IN)}초 남음)`;
+      beat.classList.add('flash');
+      click(!counting);
+      setTimeout(() => beat.classList.remove('flash'), 120);
+      // 박자가 밀리지 않게 시작 시각을 기준으로 기다린다
+      await new Promise((resolve) => setTimeout(resolve, started + (i + 1) * BEAT_MS - performance.now()));
+    }
+    beat.textContent = '';
+    beat.classList.remove('count');
+    if (!run.cancelled) {
+      $('#calib-step').textContent = '휴대폰이 셈하는 중…';
+      const result = await reply;
+      $('#calib-step').textContent = '';
+      const errors = {
+        'no-sensor': '휴대폰의 움직임 센서가 아직 값을 보내지 않아요. 휴대폰에서 연결을 다시 눌러 보세요.',
+        'too-short': '기록이 너무 짧아요. 센서 값이 제대로 오지 않았어요.',
+        still: '움직임이 거의 없었어요. 조금 더 크게 움직여 주세요.',
+        irregular: '움직임이 고르지 않았어요. 박자에 맞춰 같은 동작을 되풀이해 주세요.',
+        'too-slow': '박자보다 느렸어요. 소리 한 번에 동작 한 번이에요.',
+        'off-beat': '박자와 맞지 않았어요. 소리 한 번에 동작 한 번 (한 바퀴) 이에요.',
+      };
+      if (!result) this.showCalibrationResult({ bad: true, text: '휴대폰에서 답이 없어요. 연결을 확인하세요.' });
+      else if (result.error) this.showCalibrationResult({ bad: true, text: `보정하지 못했어요: ${errors[result.error] || result.error} 휴대폰은 이전 설정을 그대로 씁니다.` });
+      else {
+        this.showCalibrationResult({ text: `보정했어요: 한 바퀴에 ${result.cyclesPerRev}번 흔들리는 동작. 같은 기록을 다시 세어 보니 ${Math.round(result.counted)}바퀴 (박자는 ${Math.round(result.expected)}번), 고른 정도 ${Math.round(result.quality * 100)}%. 휴대폰에 저장했어요.` });
+      }
+    }
+    this.calibrationRun = null;
+    $('#calib-run').disabled = false;
+    $('#calib-clear').disabled = false;
+  },
+
+  // 매 프레임: 휴대폰이 보낸 흔들림 크기와 보정 상태
+  updatePhoneLive(rpm) {
+    const phone = this.phoneHost?.state === 'paired' ? this.phoneHost.phone : null;
+    $('#sim-phone-live').classList.toggle('hidden', !phone);
+    const open = !$('#phone-calib').classList.contains('hidden');
+    if (open) {
+      $('#calib-run').disabled = !!this.calibrationRun || !phone;
+      $('#calib-clear').disabled = !!this.calibrationRun || !phone;
+    }
+    if (!phone) {
+      if (open) $('#calib-mode').textContent = '휴대폰이 연결돼 있지 않아요';
+      return;
+    }
+    const width = `${Math.min(100, (phone.amp || 0) / 4 * 100)}%`;
+    const still = (phone.amp || 0) < (phone.thr || 0);
+    const mode = phone.cal ? `보정됨 · 한 바퀴에 ${phone.cal}번` : '보정 안 함';
+    for (const id of ['#sim-phone-meter', '#calib-meter']) {
+      $(id).style.width = width;
+      $(id).classList.toggle('still', still);
+    }
+    $('#sim-phone-mode').textContent = mode;
+    if (open) {
+      $('#calib-rpm').textContent = Math.round(rpm);
+      $('#calib-mode').textContent = still ? `${mode} · 가만히 있음` : mode;
+    }
   },
 
   // 휴대폰이 열 phone.html 주소. 움직임 센서는 HTTPS 에서만 열리므로, node server.js 로 열었으면
@@ -1389,6 +1519,7 @@ const App = {
     const skip = actions.confirm || this.tapped;
     this.tapped = false;
     this.updateSimulatorPanel(rpm);
+    this.updatePhoneLive(rpm);
     this.updateTouchPanel();
     this.tickRaid();
     // 휴대폰을 세워 들었다: 가로로 돌릴 때까지 기다린다 (여럿이 하는 판은 연결만 돌린다)

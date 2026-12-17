@@ -317,7 +317,33 @@
     <div class="sim-hint">A / D 번갈아 누르기 = 반 바퀴씩<br>P = 자동 페달 바꾸기 · [ ] = ±5 RPM</div>
     <button id="sim-phone" class="sim-phone">휴대폰 연결</button>
     <div id="sim-phone-info" class="sim-hint hidden"></div>
+    <div id="sim-phone-live" class="hidden">
+      <div class="sim-meter"><div id="sim-phone-meter"></div></div>
+      <div id="sim-phone-mode" class="sim-hint"></div>
+      <button id="sim-phone-calib" class="sim-phone">동작 맞추기 (보정)</button>
+    </div>
   </aside>
+
+  <!-- 휴대폰 페달 보정: 박자와 안내는 여기서, 기록과 셈은 휴대폰에서 (phone.html) -->
+  <section id="phone-calib" class="phone-calib hidden">
+    <div class="card">
+      <h2>휴대폰 동작 맞추기</h2>
+      <p class="quiet small-text">쓰려는 동작을 정하고 박자에 맞춰 되풀이하세요. 한 박자가 한 바퀴입니다 (1초에 한 번, 60 RPM). 세 박자를 센 뒤 12초 동안 기록하고, 휴대폰이 그 동작만 잘 세도록 맞춥니다.</p>
+      <div class="calib-live">
+        <span>휴대폰 <strong id="calib-rpm">0</strong> RPM</span>
+        <div class="sim-meter"><div id="calib-meter"></div></div>
+        <span id="calib-mode"></span>
+      </div>
+      <div id="calib-beat" class="calib-beat"></div>
+      <p id="calib-step" class="calib-step"></p>
+      <p id="calib-result" class="calib-result"></p>
+      <div class="calib-buttons">
+        <button id="calib-run" class="primary">시작</button>
+        <button id="calib-clear">보정 지우기</button>
+        <button id="calib-close" class="ghost">닫기</button>
+      </div>
+    </div>
+  </section>
 
   <script type="module" src="js/main.js"></script>
 </body>
