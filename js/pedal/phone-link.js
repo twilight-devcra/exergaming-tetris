@@ -2,10 +2,12 @@
 // PC 가 'phone-pedal' 방을 만들어 번호 네 자리를 보이고, 휴대폰이 그 번호로 들어와 RPM 을 PHONE_SEND_MS 마다 보낸다.
 // 중계는 바꾸지 않았다: 방 정보(info)를 보내지 않으니 방 목록에는 보이지 않는다.
 // 휴대폰은 RPM 을 스스로 셈하고 그 결과만 보낸다 (센서 값은 휴대폰 밖으로 나가지 않는다). 메시지 (data):
-//   휴대폰 → PC  { p: 'pedal', rpm, revs, amp, thr, cal }   amp = 흔들림 크기, thr = 가만히 있음 문턱, cal = 보정한 한 바퀴의 흔들림 수 (0 = 보정 안 함)
+//   휴대폰 → PC  { p: 'pedal', rpm, revs, amp, thr, cal, fast } amp = 흔들림 크기, thr = 가만히 있음 문턱, cal = 보정한 한 바퀴의 흔들림 수 (0 = 보정 안 함),
+//                fast = 빠르게 재기에서 잰 RPM (0 = 안 함). rpm 은 휴대폰이 읽은 그대로: 게임이 fast 로 줄인다
 //                { p: 'calibration', …calibrateMotion 의 요약 } 또는 { p: 'calibration', error } 또는 { p: 'calibration', cleared: true }
 //   PC → 휴대폰  { p: 'calibrate', op: 'start', beatMs, ms }  지금부터 ms 동안 기록해 보정한다 (박자와 안내는 PC 화면이 한다)
-//                { p: 'calibrate', op: 'cancel' | 'clear' }
+//                { p: 'calibrate', op: 'fast', rpm }  빠르게 재기 결과를 휴대폰에 저장 → { p: 'calibration', fast }
+//                { p: 'calibrate', op: 'cancel' | 'clear' }  (clear 는 빠르게 재기도 지운다)
 // 중계는 게임과 같다 (relayUrlFor): GitHub Pages 면 공용 중계, node server.js 면 그 서버 (같은 와이파이의 휴대폰은 http://PC주소:포트 로 연다).
 // 아이폰은 HTTPS 페이지에서만 움직임 센서를 쓸 수 있어 GitHub Pages 로 연다. 안드로이드 크롬은 http 로도 된다.
 import { relayUrlFor } from '../raid/session.js';

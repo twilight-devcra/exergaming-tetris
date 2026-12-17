@@ -7,7 +7,7 @@ import { PhonePedalHost } from './pedal/phone-link.js';
 import { qrSvg } from './qr.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
-import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
+import { TOWER_TUNING, BRIDGE_DEFAULTS, BRIDGE, cleanTowerTuning } from './bridge/rules.js';
 import {
   BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, HAZARD_NAMES, HAZARD_TEST,
   balanceSettings, measureBalance, recommendTower, hazardSummary, hazardSignature,
@@ -1281,7 +1281,7 @@ const App = {
     const pedal = this.pedalInput.pedal;
     if (!this.phoneHost) {
       this.phoneHost = new PhonePedalHost({
-        onRpm: (rpm) => pedal.phoneFrame(rpm),
+        onRpm: (rpm) => pedal.phoneFrame(rpm * this.phoneScale()),
         onPhone: (data) => { if (data.p === 'calibration') this.calibrationWaiter?.(data); },
         onState: (state, code) => {
           const paired = state === 'paired' || (state === 'lost' && pedal.phoneOn);
@@ -1292,6 +1292,13 @@ const App = {
     }
     if (this.phoneHost.wanted) this.phoneHost.stop();
     else this.phoneHost.start();
+  },
+
+  // 휴대폰 RPM 을 게임 RPM 으로: 빠르게 재기에서 잰 빠르기가 게임의 최고 (목표 × BRIDGE.MAX_RATIO) 가 되게 줄인다.
+  // 휴대폰 동작은 페달보다 쉬워서, 그대로 쓰면 금방 최고 빠르기가 된다. 재지 않았으면 그대로
+  phoneScale() {
+    const fast = this.phoneHost?.phone?.fast;
+    return fast > 0 ? (this.simulatorTarget() * BRIDGE.MAX_RATIO) / fast : 1;
   },
 
   bindPhoneCalibration() {
@@ -1309,10 +1316,11 @@ const App = {
       $('#phone-calib').classList.add('hidden');
     };
     $('#calib-run').onclick = () => this.runPhoneCalibration();
+    $('#calib-fast').onclick = () => this.runPhoneCalibration({ fastOnly: true });
     $('#calib-clear').onclick = async () => {
       this.phoneHost?.toPhone({ p: 'calibrate', op: 'clear' });
       const reply = await this.waitCalibration(3000);
-      this.showCalibrationResult(reply?.cleared ? { text: '보정을 지웠어요. 휴대폰은 가장 크게 흔들리는 축을 씁니다.' } : { bad: true, text: '휴대폰에서 답이 없어요.' });
+      this.showCalibrationResult(reply?.cleared ? { text: '보정과 빠르게 재기를 지웠어요. 휴대폰은 가장 크게 흔들리는 축을 쓰고, 읽은 RPM 을 그대로 씁니다.' } : { bad: true, text: '휴대폰에서 답이 없어요.' });
     };
   },
 
@@ -1328,8 +1336,9 @@ const App = {
     $('#calib-result').classList.toggle('bad', bad);
   },
 
-  // 세 박자를 센 뒤 휴대폰에 '지금부터 12초 기록' 을 보내고, 박자를 계속 보이고 들려준다. 휴대폰이 셈한 결과를 받아 보인다
-  async runPhoneCalibration() {
+  // 1. 박자: 세 박자를 센 뒤 휴대폰에 '지금부터 12초 기록' 을 보내고, 박자를 계속 보이고 들려준다. 휴대폰이 셈한 결과를 받아 보인다
+  // 2. 빠르게: 이어서 10초 동안 휴대폰이 읽은 RPM 을 모아 빠르기를 정하고 휴대폰에 저장한다 (fastOnly 면 이것만)
+  async runPhoneCalibration({ fastOnly = false } = {}) {
     if (this.calibrationRun || this.phoneHost?.state !== 'paired') return;
     const BEAT_MS = 1000;
     const COUNT_IN = 3;
@@ -1339,19 +1348,44 @@ const App = {
     this.calibrationAudio ||= new (window.AudioContext || window.webkitAudioContext)();
     const audio = this.calibrationAudio;
     audio.resume?.();
-    const click = (high) => {
-      const oscillator = audio.createOscillator();
-      const gain = audio.createGain();
-      oscillator.frequency.value = high ? 1320 : 880;
-      gain.gain.setValueAtTime(0.25, audio.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.06);
-      oscillator.connect(gain).connect(audio.destination);
-      oscillator.start();
-      oscillator.stop(audio.currentTime + 0.07);
-    };
     $('#calib-run').disabled = true;
+    $('#calib-fast').disabled = true;
     $('#calib-clear').disabled = true;
     this.showCalibrationResult({ text: '' });
+    const lines = [];
+    let ok = true;
+    if (!fastOnly) {
+      const beatText = await this.runBeatStep(run, { BEAT_MS, COUNT_IN, RECORD_BEATS });
+      ok = !!beatText?.ok;
+      if (beatText) lines.push(beatText);
+      this.showCalibrationResult({ text: lines.map((line) => line.text).join(' '), bad: !ok });
+    }
+    if (ok && !run.cancelled) {
+      const fastText = await this.runFastStep(run, { COUNT_IN, BEAT_MS });
+      if (fastText) lines.push(fastText);
+      this.showCalibrationResult({ text: lines.map((line) => line.text).join(' '), bad: lines.some((line) => !line.ok) });
+    }
+    this.calibrationRun = null;
+    $('#calib-run').disabled = false;
+    $('#calib-fast').disabled = false;
+    $('#calib-clear').disabled = false;
+  },
+
+  // 박자 소리: 높은 소리 = 동작할 박자, 낮은 소리 = 세는 박자
+  calibrationClick(high) {
+    const audio = this.calibrationAudio;
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.frequency.value = high ? 1320 : 880;
+    gain.gain.setValueAtTime(0.25, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.06);
+    oscillator.connect(gain).connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + 0.07);
+  },
+
+  async runBeatStep(run, { BEAT_MS, COUNT_IN, RECORD_BEATS }) {
+    const click = (high) => this.calibrationClick(high);
     const beat = $('#calib-beat');
     let reply = null;
     const started = performance.now();
@@ -1363,7 +1397,7 @@ const App = {
       }
       beat.classList.toggle('count', counting);
       beat.textContent = counting ? String(COUNT_IN - i) : String(i - COUNT_IN + 1);
-      $('#calib-step').textContent = counting ? '준비: 다음 박자부터 동작을 시작하세요' : `박자에 맞춰 되풀이하세요 (${RECORD_BEATS - (i - COUNT_IN)}초 남음)`;
+      $('#calib-step').textContent = counting ? '1. 박자 맞추기 준비: 다음 박자부터 동작을 시작하세요' : `1. 박자에 맞춰 되풀이하세요 (${RECORD_BEATS - (i - COUNT_IN)}초 남음)`;
       beat.classList.add('flash');
       click(!counting);
       setTimeout(() => beat.classList.remove('flash'), 120);
@@ -1372,27 +1406,66 @@ const App = {
     }
     beat.textContent = '';
     beat.classList.remove('count');
-    if (!run.cancelled) {
-      $('#calib-step').textContent = '휴대폰이 셈하는 중…';
-      const result = await reply;
-      $('#calib-step').textContent = '';
-      const errors = {
-        'no-sensor': '휴대폰의 움직임 센서가 아직 값을 보내지 않아요. 휴대폰에서 연결을 다시 눌러 보세요.',
-        'too-short': '기록이 너무 짧아요. 센서 값이 제대로 오지 않았어요.',
-        still: '움직임이 거의 없었어요. 조금 더 크게 움직여 주세요.',
-        irregular: '움직임이 고르지 않았어요. 박자에 맞춰 같은 동작을 되풀이해 주세요.',
-        'too-slow': '박자보다 느렸어요. 소리 한 번에 동작 한 번이에요.',
-        'off-beat': '박자와 맞지 않았어요. 소리 한 번에 동작 한 번 (한 바퀴) 이에요.',
-      };
-      if (!result) this.showCalibrationResult({ bad: true, text: '휴대폰에서 답이 없어요. 연결을 확인하세요.' });
-      else if (result.error) this.showCalibrationResult({ bad: true, text: `보정하지 못했어요: ${errors[result.error] || result.error} 휴대폰은 이전 설정을 그대로 씁니다.` });
-      else {
-        this.showCalibrationResult({ text: `보정했어요: 한 바퀴에 ${result.cyclesPerRev}번 흔들리는 동작. 같은 기록을 다시 읽어 보니 ${Math.round(result.rpm)} RPM (박자는 ${Math.round(result.beatRpm)}), 고른 정도 ${Math.round(result.quality * 100)}%. 휴대폰에 저장했어요.` });
-      }
+    if (run.cancelled) return null;
+    $('#calib-step').textContent = '휴대폰이 셈하는 중…';
+    const result = await reply;
+    $('#calib-step').textContent = '';
+    const errors = {
+      'no-sensor': '휴대폰의 움직임 센서가 아직 값을 보내지 않아요. 휴대폰에서 연결을 다시 눌러 보세요.',
+      'too-short': '기록이 너무 짧아요. 센서 값이 제대로 오지 않았어요.',
+      still: '움직임이 거의 없었어요. 조금 더 크게 움직여 주세요.',
+      irregular: '움직임이 고르지 않았어요. 박자에 맞춰 같은 동작을 되풀이해 주세요.',
+      'too-slow': '박자보다 느렸어요. 소리 한 번에 동작 한 번이에요.',
+      'off-beat': '박자와 맞지 않았어요. 소리 한 번에 동작 한 번 (한 바퀴) 이에요.',
+    };
+    if (!result) return { ok: false, text: '휴대폰에서 답이 없어요. 연결을 확인하세요.' };
+    if (result.error) return { ok: false, text: `보정하지 못했어요: ${errors[result.error] || result.error} 휴대폰은 이전 설정을 그대로 씁니다.` };
+    return { ok: true, text: `1. 박자: 한 바퀴에 ${result.cyclesPerRev}번 흔들리는 동작. 같은 기록을 다시 읽어 보니 ${Math.round(result.rpm)} RPM (박자는 ${Math.round(result.beatRpm)}), 고른 정도 ${Math.round(result.quality * 100)}%.` };
+  },
+
+  // 빠르게: 세 박자를 센 뒤 10초 동안 휴대폰이 읽은 RPM (게임 쪽으로 줄이기 전) 을 0.25초마다 모은다.
+  // 앞 4초는 빠르기를 올리고 휴대폰 읽기가 따라오는 동안이라 버리고, 나머지의 가운데 값을 쓴다
+  async runFastStep(run, { COUNT_IN, BEAT_MS }) {
+    const FAST_MS = 10000;
+    const SETTLE_MS = 4000;
+    const beat = $('#calib-beat');
+    const started = performance.now();
+    for (let i = 0; i < COUNT_IN && !run.cancelled; i++) {
+      beat.classList.add('count');
+      beat.textContent = String(COUNT_IN - i);
+      $('#calib-step').textContent = '2. 빠르게 준비: 같은 동작을, 편하게 이어 갈 수 있는 가장 빠른 빠르기로 (무리하지 않게)';
+      beat.classList.add('flash');
+      this.calibrationClick(false);
+      setTimeout(() => beat.classList.remove('flash'), 120);
+      await new Promise((resolve) => setTimeout(resolve, started + (i + 1) * BEAT_MS - performance.now()));
     }
-    this.calibrationRun = null;
-    $('#calib-run').disabled = false;
-    $('#calib-clear').disabled = false;
+    beat.classList.remove('count');
+    this.calibrationClick(true);
+    const readings = [];
+    const from = performance.now();
+    while (!run.cancelled && performance.now() - from < FAST_MS) {
+      const elapsed = performance.now() - from;
+      const raw = this.phoneHost?.phone?.rpm || 0;
+      if (elapsed >= SETTLE_MS) readings.push(raw);
+      beat.textContent = String(Math.round(raw));
+      $('#calib-step').textContent = `2. 빠르게 이어 가세요 (${Math.ceil((FAST_MS - elapsed) / 1000)}초 남음)`;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    beat.textContent = '';
+    $('#calib-step').textContent = '';
+    if (run.cancelled) return null;
+    this.calibrationClick(true);
+    const moving = readings.filter((rpm) => rpm > 0).sort((a, b) => a - b);
+    if (moving.length < readings.length * 0.7) return { ok: false, text: '2. 빠르게: 휴대폰이 동작을 제대로 읽지 못했어요. 다시 해 주세요.' };
+    const fast = moving[Math.floor(moving.length / 2)];
+    const beatRpm = 60000 / BEAT_MS;
+    if (fast < beatRpm * 1.15) return { ok: false, text: `2. 빠르게: ${Math.round(fast)} RPM 으로 박자 (${beatRpm}) 와 거의 같았어요. 조금 더 빠르게 해 주세요. 이전 값을 그대로 씁니다.` };
+    this.phoneHost.toPhone({ p: 'calibrate', op: 'fast', rpm: Math.round(fast) });
+    const reply = await this.waitCalibration(3000);
+    if (!reply || !(reply.fast > 0)) return { ok: false, text: '2. 빠르게: 휴대폰에서 답이 없어요.' };
+    const target = this.simulatorTarget();
+    const atTarget = Math.round((fast * target) / (target * BRIDGE.MAX_RATIO));
+    return { ok: true, text: `2. 빠르게: ${Math.round(fast)} RPM. 이제 휴대폰 ${Math.round(fast)} RPM 이 게임의 최고 (${Math.round(target * BRIDGE.MAX_RATIO)} RPM, 목표의 ${Math.round(BRIDGE.MAX_RATIO * 100)}%) 이고, 목표 ${target} RPM 은 휴대폰 ${atTarget} RPM 이에요. 휴대폰에 저장했어요.` };
   },
 
   // 매 프레임: 휴대폰이 보낸 흔들림 크기와 보정 상태
@@ -1401,8 +1474,7 @@ const App = {
     $('#sim-phone-live').classList.toggle('hidden', !phone);
     const open = !$('#phone-calib').classList.contains('hidden');
     if (open) {
-      $('#calib-run').disabled = !!this.calibrationRun || !phone;
-      $('#calib-clear').disabled = !!this.calibrationRun || !phone;
+      for (const id of ['#calib-run', '#calib-fast', '#calib-clear']) $(id).disabled = !!this.calibrationRun || !phone;
     }
     if (!phone) {
       if (open) $('#calib-mode').textContent = '휴대폰이 연결돼 있지 않아요';
@@ -1410,14 +1482,15 @@ const App = {
     }
     const width = `${Math.min(100, (phone.amp || 0) / 4 * 100)}%`;
     const still = (phone.amp || 0) < (phone.thr || 0);
-    const mode = phone.cal ? `보정됨 · 한 바퀴에 ${phone.cal}번` : '보정 안 함';
+    const mode = `${phone.cal ? `보정됨 · 한 바퀴에 ${phone.cal}번` : '보정 안 함'}${phone.fast ? ` · 최고 ${Math.round(phone.fast)}` : ''}`;
     for (const id of ['#sim-phone-meter', '#calib-meter']) {
       $(id).style.width = width;
       $(id).classList.toggle('still', still);
     }
     $('#sim-phone-mode').textContent = mode;
     if (open) {
-      $('#calib-rpm').textContent = Math.round(rpm);
+      // 보정 창에는 휴대폰이 읽은 그대로 (빠르게 재기도 이것으로 한다)
+      $('#calib-rpm').textContent = Math.round(phone.rpm || 0);
       $('#calib-mode').textContent = still ? `${mode} · 가만히 있음` : mode;
     }
   },

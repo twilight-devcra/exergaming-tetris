@@ -78,11 +78,13 @@
 
   const $ = (id) => document.getElementById(id);
   const CALIBRATION_KEY = 'pedalblocks.phoneCalibration';
+  const FAST_KEY = 'pedalblocks.phoneFastRpm'; // 빠르게 재기에서 잰 RPM: 게임은 이것을 자기 최고 (목표의 140%) 로 맞춘다
   const UNLOCK_MS = 2000;
 
   let calibration = null;
   try { calibration = JSON.parse(localStorage.getItem(CALIBRATION_KEY) || 'null'); } catch { /* 없음 */ }
   let cadence = new MotionCadence(calibration);
+  let fastRpm = Number(localStorage.getItem(FAST_KEY)) || 0;
   let sensing = false;
   let lastMotion = 0;
   let wakeLock = null;
@@ -165,16 +167,23 @@
 
   // ---------- 보정: 게임 화면이 박자를 보이고, 휴대폰은 그동안 기록해 셈한 결과만 보낸다 ----------
   function showMode() {
-    $('mode').textContent = calibration ? `보정됨 · 한 바퀴에 ${calibration.cyclesPerRev}번 흔들림` : '보정 안 함';
+    $('mode').textContent = `${calibration ? `보정됨 · 한 바퀴에 ${calibration.cyclesPerRev}번 흔들림` : '보정 안 함'}${fastRpm ? ` · 최고 ${Math.round(fastRpm)}` : ''}`;
   }
   showMode();
 
   function onCalibrate(data) {
     clearTimeout(recordTimer);
     recording = null;
-    if (data.op === 'clear') {
+    if (data.op === 'fast') {
+      fastRpm = Math.max(0, Math.min(300, Number(data.rpm) || 0));
+      localStorage.setItem(FAST_KEY, String(fastRpm));
+      showMode();
+      client.toPc({ p: 'calibration', fast: fastRpm });
+    } else if (data.op === 'clear') {
       calibration = null;
+      fastRpm = 0;
       localStorage.removeItem(CALIBRATION_KEY);
+      localStorage.removeItem(FAST_KEY);
       cadence = new MotionCadence(null);
       showMode();
       client.toPc({ p: 'calibration', cleared: true });
@@ -245,7 +254,7 @@
     const rpm = sensing && now - lastMotion < 1000 ? cadence.rpm(now) : 0;
     $('rpm').textContent = Math.round(rpm);
     $('lock-rpm').textContent = Math.round(rpm);
-    client.sendRpm(rpm, cadence.revolutions, { amp: round2(cadence.amplitude), thr: round2(cadence.threshold), cal: calibration?.cyclesPerRev || 0 });
+    client.sendRpm(rpm, cadence.revolutions, { amp: round2(cadence.amplitude), thr: round2(cadence.threshold), cal: calibration?.cyclesPerRev || 0, fast: fastRpm });
   }, PHONE_SEND_MS);
 </script>
 </body>

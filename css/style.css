@@ -238,7 +238,7 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .calib-result { min-height: 1.5em; font-size: 14px; }
 .calib-result.bad { color: var(--danger); }
 .calib-buttons { display: flex; gap: 8px; margin-top: 12px; }
-.calib-buttons button { flex: 1; }
+.calib-buttons button { flex: 1 1 auto; white-space: nowrap; padding-left: 10px; padding-right: 10px; }
 #sim-phone-info strong { color: var(--text); font-family: var(--hud-font); font-size: 20px; letter-spacing: 0.15em; }
 .settings-subtabs button.changed::after { content: " •"; color: #ffd76a; }
 .room-difficulty { display: flex; align-items: center; gap: 10px; margin: 12px 0; }

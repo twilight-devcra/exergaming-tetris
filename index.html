@@ -328,7 +328,8 @@
   <section id="phone-calib" class="phone-calib hidden">
     <div class="card">
       <h2>휴대폰 동작 맞추기</h2>
-      <p class="quiet small-text">쓰려는 동작을 정하고 박자에 맞춰 되풀이하세요. 한 박자가 한 바퀴입니다 (1초에 한 번, 60 RPM). 세 박자를 센 뒤 12초 동안 기록하고, 휴대폰이 그 동작만 잘 세도록 맞춥니다.</p>
+      <p class="quiet small-text"><strong>1. 박자 맞추기:</strong> 쓰려는 동작을 정하고 박자에 맞춰 되풀이하세요. 한 박자가 한 바퀴입니다 (1초에 한 번, 60 RPM). 세 박자를 센 뒤 12초 동안 기록하고, 휴대폰이 그 동작만 잘 세도록 맞춥니다.</p>
+      <p class="quiet small-text"><strong>2. 빠르게:</strong> 이어서 같은 동작을 편하게 이어 갈 수 있는 가장 빠른 빠르기로 10초. 이 빠르기가 게임의 최고 빠르기 (목표의 140%) 가 됩니다. 휴대폰 동작은 페달보다 쉬워서, 그냥 두면 금방 최고가 됩니다.</p>
       <div class="calib-live">
         <span>휴대폰 <strong id="calib-rpm">0</strong> RPM</span>
         <div class="sim-meter"><div id="calib-meter"></div></div>
@@ -339,6 +340,7 @@
       <p id="calib-result" class="calib-result"></p>
       <div class="calib-buttons">
         <button id="calib-run" class="primary">시작</button>
+        <button id="calib-fast">빠르게만 다시</button>
         <button id="calib-clear">보정 지우기</button>
         <button id="calib-close" class="ghost">닫기</button>
       </div>
