@@ -5,6 +5,9 @@ import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
+import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
+import { BALANCE_SECONDS, BALANCE_MIN_SECONDS, SKILL_STOPS, SKILL_DEFAULT, TIGHT_STOPS, TIGHT_DEFAULT, TEAM_FROM_SOLO, measureBalance, recommendTower } from './bridge/balance.js';
+import { serverTuning, fieldDefault } from './tuning.js'; // tuningId 는 위 boss.js 의 것 (같은 함수)
 import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { TowerSession } from './bridge/net.js';
@@ -39,6 +42,7 @@ function saveDeviceName(name) {
 // 이름은 다른 태블릿의 화면에도 HTML 로 들어간다
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const AUTO_PRESETS = [0, 0.7, 1, 1.3];
+const BALANCE_KNOBS_KEY = 'pedalblocks.balanceKnobs';
 // 방 모드 (중계의 kind) ↔ 게임 방식
 const ROOM_MODES = { raid: { variant: 'v6e', name: '보스 레이드' }, tower: { variant: 'cb', name: '마법사의 탑' } };
 const RAID_ERRORS = {
@@ -69,7 +73,7 @@ const App = {
   renderer: new Renderer($('#game')),
   controls: new Controls(),
   pedalInput: new PedalInput(),
-  state: 'title',        // title | login | lobby | intro | countdown | playing | paused | finish | result | settings
+  state: 'title',        // title | login | lobby | intro | countdown | playing | paused | finish | result | settings | balance
   game: null,
   player: null,          // { grade, classNo, studentNo }
   draft: { grade: null, classNo: null, studentNo: null },
@@ -87,6 +91,8 @@ const App = {
   codeEntry: false,      // 방 번호 패드를 폈다 (아니면 열린 방 목록)
   raidTickAt: performance.now(),
   lobbyTimer: 0,
+  balanceRun: false,     // 지금 판이 밸런스 측정이다 (관리 화면에서 ?balance 로 왔다)
+  balanceMeasure: null,  // 마지막 밸런스 측정 (js/bridge/balance.js measureBalance)
 
   init() {
     this.readInvite();
@@ -100,6 +106,7 @@ const App = {
     this.bindSettings();
     this.bindSimulator();
     this.bindTouch();
+    this.bindBalance();
     this.controls.onRawKey = (event) => this.onRawKey(event);
     $('#game').addEventListener('pointerdown', () => { this.tapped = true; });
     this.pedalInput.onStatus = (state, detail) => this.showPedalStatus(state, detail);
@@ -115,13 +122,14 @@ const App = {
       if (performance.now() - this.raidTickAt > 300) this.tickRaid();
     }, 250);
     this.show('title');
+    if (new URLSearchParams(location.search).has('balance')) this.openBalance();
     requestAnimationFrame((time) => this.frame(time));
   },
 
   // ---------- 화면 전환 ----------
   show(state) {
     this.state = state;
-    const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings' };
+    const screens = { title: '#screen-title', login: '#screen-login', lobby: '#screen-lobby', levels: '#screen-levels', paused: '#screen-pause', result: '#screen-result', settings: '#screen-settings', balance: '#screen-balance' };
     for (const [name, selector] of Object.entries(screens)) $(selector).classList.toggle('hidden', name !== state);
     if (state !== 'lobby') this.stopRoomList();
     this.updateTouch();
@@ -660,6 +668,11 @@ const App = {
   // ---------- 게임 ----------
   gameSettings() {
     const band = this.settings.bands[bandOf(this.player.grade).id];
+    if (this.balanceRun) {
+      // 밸런스 측정: 혼자, 지연·위험 없이, 물 없이 정한 시간 (서버 값은 이 기기에 받아 둔 것)
+      return { targetRpm: band.targetRpm, revolutionsPerPiece: this.settings.revolutionsPerPiece, raid: null, net: null,
+        bridgeTeam: 1, bridgeLatencyMs: 0, bridgeHazards: false, bridgeLevel: 0, balance: { seconds: BALANCE_SECONDS } };
+    }
     return {
       targetRpm: band.targetRpm,
       revolutionsPerPiece: this.settings.revolutionsPerPiece,
@@ -690,7 +703,7 @@ const App = {
     this.idleSeconds = 0;
     this.lastRevolutions = this.pedalInput.pedal.revolutions;
     this.sceneTime = 0;
-    this.show(this.game.variant.drawIntro ? 'intro' : 'countdown');
+    this.show(this.game.variant.drawIntro && !this.balanceRun ? 'intro' : 'countdown');
   },
 
   setPaused(paused, reason = 'manual') {
@@ -714,6 +727,13 @@ const App = {
   },
 
   finishGame() {
+    if (this.balanceRun) {
+      // 밸런스 측정은 기록에 남기지 않는다 (학생 기록·반 순위와 섞이지 않게)
+      this.balanceRun = false;
+      this.balanceMeasure = measureBalance(this.game);
+      this.renderBalance();
+      return;
+    }
     const summary = this.game.summary();
     const variantId = this.settings.variantId;
     const previousBest = personalBest(variantId, this.player);
@@ -733,6 +753,129 @@ const App = {
     // 레이스를 끝까지 달렸으면 결과 화면 전에 최종 순위 장면
     this.sceneTime = 0;
     this.show(this.game.variant.drawFinish && record.endReason !== 'quit' ? 'finish' : 'result');
+  },
+
+  // ---------- 밸런스 측정 (관리자용, js/bridge/balance.js) ----------
+  // 관리 화면의 버튼이 index.html?balance 로 연다. 혼자 2분 하고, 실력·빠듯함 손잡이로 탑 값을 추천해 관리 화면에 넘긴다
+  bindBalance() {
+    let knobs = {};
+    try { knobs = JSON.parse(localStorage.getItem(BALANCE_KNOBS_KEY) || '{}'); } catch { /* 처음 */ }
+    this.balanceKnobs = { skill: knobs.skill ?? SKILL_DEFAULT, tight: knobs.tight ?? TIGHT_DEFAULT };
+    $('#btn-balance-start').onclick = () => this.startBalance();
+    $('#btn-balance-again').onclick = () => this.startBalance();
+    $('#btn-balance-exit').onclick = () => this.leaveBalance();
+    $('#btn-balance-leave').onclick = () => this.leaveBalance();
+    for (const name of ['skill', 'tight']) {
+      $(`#balance-${name}`).oninput = (event) => {
+        this.balanceKnobs[name] = Number(event.target.value);
+        localStorage.setItem(BALANCE_KNOBS_KEY, JSON.stringify(this.balanceKnobs));
+        this.renderBalance();
+      };
+    }
+    $('#btn-balance-admin').onclick = () => {
+      // 관리 화면은 추천 값을 저장하지 않은 변경으로 띄운다 (확인하고 저장)
+      const params = new URLSearchParams(location.search);
+      params.delete('balance');
+      const suggest = encodeURIComponent(JSON.stringify(cleanTowerTuning(this.balanceAdvice().values)));
+      location.href = `admin.html${params.size ? `?${params}` : ''}#suggest=${suggest}`;
+    };
+    $('#btn-balance-copy').onclick = async () => {
+      const { values } = this.balanceAdvice();
+      const text = TOWER_TUNING.filter((field) => field.key)
+        .map((field) => `${field.label}: ${values[tuningId(field)]}${field.unit ? ` ${field.unit}` : ''}`).join('\n')
+        + `\n\n${JSON.stringify({ tower: cleanTowerTuning(values) })}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        $('#balance-message').textContent = '복사했어요.';
+      } catch {
+        $('#balance-message').textContent = '복사하지 못했어요 (브라우저가 막았어요).';
+      }
+    };
+  },
+
+  openBalance() {
+    this.player ||= { ...DEFAULT_PLAYER, name: SKIP_LOGIN ? deviceName() : null };
+    this.balanceMeasure = null;
+    $('#balance-intro').classList.remove('hidden');
+    $('#balance-result').classList.add('hidden');
+    this.show('balance');
+  },
+
+  startBalance() {
+    this.player ||= { ...DEFAULT_PLAYER, name: SKIP_LOGIN ? deviceName() : null };
+    this.leaveRaid();
+    this.balanceRun = true;
+    this.settings.variantId = 'cb'; // 이번 판의 모드 (저장하지 않는다)
+    this.towerStart = null;
+    this.trainLevel = 0;
+    this.startCountdown();
+  },
+
+  leaveBalance() {
+    const params = new URLSearchParams(location.search);
+    params.delete('balance');
+    history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : ''));
+    this.show('title');
+  },
+
+  balanceAdvice() {
+    return recommendTower(this.balanceMeasure, this.balanceKnobs.skill, this.balanceKnobs.tight, serverTuning().tower || {});
+  },
+
+  renderBalance() {
+    const measure = this.balanceMeasure;
+    $('#balance-intro').classList.add('hidden');
+    $('#balance-result').classList.remove('hidden');
+    $('#balance-message').textContent = '';
+    if (this.state !== 'balance') this.show('balance');
+    const { skill, tight } = this.balanceKnobs;
+    $('#balance-skill').value = skill;
+    $('#balance-tight').value = tight;
+    $('#balance-skill-label').textContent = `${SKILL_STOPS[skill].label} (×${SKILL_STOPS[skill].factor})`;
+    $('#balance-tight-label').textContent = TIGHT_STOPS[tight].label;
+
+    const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
+    const minutes = measure.seconds / 60;
+    const advice = this.balanceAdvice();
+    const { numbers } = advice;
+    $('#balance-stats').innerHTML = [
+      ['시간', clock(measure.seconds)],
+      ['블록', measure.pieces, `분당 ${(measure.pieces / minutes).toFixed(1)}`],
+      ['지운 줄', measure.lines, `1·2·3·4줄 ${measure.clearSizes.join('·')}번`],
+      ['계단', measure.planks, measure.firstPlankAt === null ? '첫 계단 없음' : `첫 계단 ${Math.round(measure.firstPlankAt)}초`],
+      ['분당 계단', (numbers.mine * 60).toFixed(1), '쌓아 둔 줄 포함'],
+      ['페달', `${Math.round(measure.pedalRatio * 100)}%`, '목표 대비 평균'],
+      ['구역 비워짐', `${measure.wipes}번`],
+      ['끝날 때 높이', `${measure.stackHeight}줄`],
+      ['구멍', `${measure.holes}칸`, '끝날 때 보드'],
+      ['보드', `${measure.width}칸`, '혼자'],
+    ].map(([label, value, note]) => `<div>${label}<b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`).join('');
+
+    const warnings = [];
+    if (measure.seconds < BALANCE_MIN_SECONDS) warnings.push(`${Math.round(measure.seconds)}초만 했어요. 짧으면 추천이 많이 흔들려요.`);
+    if (measure.pedalRatio < 0.85 || measure.pedalRatio > 1.2) warnings.push(`페달이 목표의 ${Math.round(measure.pedalRatio * 100)}%였어요. 블록이 떨어지는 빠르기가 달라 결과가 달라져요.`);
+    if (!measure.lines) warnings.push('한 줄도 지우지 못했어요. 추천은 쌓아 둔 블록으로만 어림했어요.');
+    $('#balance-warning').textContent = warnings.join(' ');
+    $('#balance-warning').classList.toggle('hidden', !warnings.length);
+
+    const perMinute = (value) => (value * 60).toFixed(1);
+    $('#balance-summary').innerHTML = `보통 학생은 혼자 분당 <b>${perMinute(numbers.averageSolo)}</b>계단, 팀으로는 분당 <b>${perMinute(numbers.averageTeam)}</b>계단쯤 쌓아요`
+      + ` (팀 = 혼자 × ${TEAM_FROM_SOLO}, 봇으로 잰 비율).`
+      + ` 물은 그 <b>${Math.round(numbers.pace * 100)}%</b>: 팀 분당 <b>${perMinute(advice.values.WALK_SPEED)}</b>계단, 혼자 연습 분당 ${perMinute(numbers.soloWater)}계단.`
+      + ` 처음 물까지 ${advice.values.START_PLANKS}계단 (아무것도 못 쌓으면 팀은 ${Math.round(numbers.waterSeconds)}초 뒤에 닿아요).`
+      + ' 2분 측정은 판마다 ±20%쯤 흔들려요: 두세 번 재 보면 좋아요.';
+
+    const current = serverTuning().tower || {};
+    const why = { measured: '측정', knob: '빠듯함', kept: '그대로' };
+    $('#balance-table').innerHTML = '<tr><th>항목</th><th>지금</th><th>추천</th><th>근거</th></tr>' + TOWER_TUNING.map((field) => {
+      if (field.group) return `<tr><th colspan="4">${field.group}</th></tr>`;
+      const id = tuningId(field);
+      const now = current[id] ?? fieldDefault(BRIDGE_DEFAULTS, field);
+      const next = advice.values[id];
+      const unit = field.unit ? ` ${field.unit}` : '';
+      return `<tr class="${next !== now ? 'changed' : ''}"><td>${field.label}</td><td class="num">${now}${unit}</td>`
+        + `<td class="num">${next}${unit}</td><td class="why">${why[advice.why[id]]}</td></tr>`;
+    }).join('');
   },
 
   // ---------- 결과 ----------

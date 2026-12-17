@@ -441,7 +441,17 @@ export class BridgeView {
     const meters = `${bridge.planks}`;
     const baseline = hud.y + hud.height * 0.78;
     painter.text(meters, hud.x, baseline, { size: 1.2, display: true, color: THEME.text });
-    painter.label(level ? `/ ${level.distance} m · ${level.name}` : 'm · 끝없는 탑', hud.x + cell * 0.1 + meters.length * cell * 0.72, baseline, { size: 0.5 });
+    const balanceLeft = this.game.balanceLeft?.() ?? null;
+    const title = balanceLeft !== null ? 'm · 밸런스 측정' : level ? `/ ${level.distance} m · ${level.name}` : 'm · 끝없는 탑';
+    painter.label(title, hud.x + cell * 0.1 + meters.length * cell * 0.72, baseline, { size: 0.5 });
+    if (balanceLeft !== null) {
+      // 밸런스 측정: 물 대신 남은 시간
+      painter.label('남은 시간', hud.x + hud.width - cell * 2.9, baseline, { align: 'right', color: THEME.accent });
+      const whole = Math.ceil(balanceLeft);
+      painter.text(`${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`, hud.x + hud.width, baseline,
+        { size: 1.2, display: true, align: 'right', color: THEME.text });
+      return;
+    }
     const leftColor = left > 6 ? THEME.good : left > 2.5 ? THEME.warn : THEME.danger;
     painter.label('물까지', hud.x + hud.width - cell * 1.6, baseline, { align: 'right', color: leftColor });
     painter.text(`${Math.max(0, Math.ceil(left))}`, hud.x + hud.width, baseline, { size: 1.2, display: true, align: 'right', color: leftColor,

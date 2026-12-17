@@ -145,6 +145,29 @@ Difficulty values that apply to everyone on one relay, edited on a web page: `ad
 
 **How the values travel.** Saving sends `{ t: 'admin', op: 'set' }` to the relay, which stores the values in `.relay/tuning.json` (only values that differ from the defaults, kept across restarts and the relay host's `git reset`) and sends `{ t: 'tuning', values }` to every connected device. Each device also gets the values as soon as it connects (the room screen's list connection is enough) and keeps the last ones in localStorage (`pedalblocks.serverTuning`, `js/tuning.js`). Every value is clamped to the range in the schema on the tablet. **A game never changes once it starts.** The tower host puts its values into the start message (`start.tuning`), and every tablet resets `BRIDGE` to the defaults and applies them before building the board (`applyTowerTuning()`), so everyone in a room plays the same rules even if a tablet missed an update. 혼자 연습 uses the last values the device received. The tools (`bridge-sim`, `tower-net-test`) run on the defaults, or on `settings.towerTuning` when a test sets it. Above the controls, the page shows the water speed per minute for a team and for one player. It also shows how many devices are connected and every room with its mode, people, and whether it is waiting or playing, refreshed every 5 s. Changes not yet saved are marked in orange, and values that differ from the default in blue.
 
+**Balance test (밸런스 측정): values from a short test play.** The tower card's **테스트 플레이로 추천값 구하기** button stores the saved server values on the device and opens `index.html?balance` (the kids' menus don't show it). The game is a 2-minute solo 마법사의 탑 on the 10-wide board with no bots, no latency, no hazards, and water that never rises, so the run always lasts the full time. It measures only how fast you build steps. The HUD shows the time left instead of 물까지. Pedal at target (auto-pedal 100% on a PC), because the fall speed follows the pedal. The run isn't saved to the game records. The result screen shows the stats: pieces, lines (by 1–4 at once), steps, time to the first step, steps per minute, average pedal, zone wipes, and the final stack's height and holes. It warns if the run was under 60 s, the pedal was outside 85–120% of target, or no line was cleared. It also has two knobs, kept in localStorage:
+- **보통 학생과 비교하면 내 실력은?** ×0.6 to ×3. Your pace ÷ this is the average student's pace.
+- **판을 얼마나 빠듯하게 할까요?** Five steps from 아주 여유 있게 to 아주 빠듯하게.
+
+Every admin value gets a recommendation, labelled 측정, 빠듯함 or 그대로, and the table updates as the knobs move (`js/bridge/balance.js`):
+- **Pace.** Steps per second, counting cells left in rows without a covered hole at their value per line, so a run that ends mid-quad isn't penalised.
+- **Water speed (`WALK_SPEED`)** = average solo pace × `TEAM_FROM_SOLO` (1.17) × the tightness's share (55 / 70 / 82 / 92 / 102%). `TEAM_FROM_SOLO` is the bots' team pace (teams of 2–6, hazards at default) over their solo pace measured the same way. Without hazards teams build about 1.5× the solo pace (10/6 in theory), and hazards take that down to about 1.18×; teams of 2–3 are well below it and 4–6 above. `node tools/balance-sim.mjs calibrate` measures it again after rule changes.
+- **Start distance** = the average student's time to the first step × a cushion (2.2× → 1.05×) at the recommended speed.
+- **The speed-up when far ahead and the top speed** keep the defaults' ratios to the water speed.
+- **Grace** goes from 5 s to 2 s.
+- **Hazards** are the defaults × the tightness. Times go from ×1.4 to ×0.8, strength (fog length and rows, rock counts) from ×0.7 to ×1.2, and 보통 is the defaults. Hazards aren't measured: four or five in 2 minutes vary too much by luck.
+- **Steps per line, the empty cells allowed, falling speed and the weird-piece notice** stay at the current server values, since the run was measured on them.
+
+A bot measured this way builds about 5–6 steps a minute. At 보통/보통 that gives a water speed of about 0.075 (the default is 0.10). Repeated 2-minute runs vary by about ±20%, so the screen suggests measuring two or three times.
+
+The screen's buttons:
+- **관리 화면에 넣기** opens `admin.html#suggest=…`, which loads the values as unsaved changes (orange) after the key is accepted. Nothing changes until 저장하고 적용.
+- **값 복사** copies the list and the JSON.
+- **다시 측정** plays another run.
+- **나가기** goes to the title screen.
+
+`node tools/balance-sim.mjs [runs] [skill 0–6] [tightness 0–4]` lets the bot play the same test and prints the measurements and the recommendations.
+
 ## Structure
 
 - `js/engine.js` — puzzle rules: the standard rotation system with wall kicks, 7-bag randomizer, hold, ghost piece, lock delay, junk rows. Scoring follows the guideline (all × level, which is always 1): lines 100/300/500/800; T-spins (3-corner rule, last move a rotation) 400/800/1200/1600 for 0–3 lines, mini T-spins 100/200/400; back-to-back ×1.5 when quads or line-clearing T-spins follow each other with no ordinary clear between; combo +50 × the combo count for each consecutive piece that clears lines. Seeded RNG so a game can be replayed later.
@@ -162,6 +185,7 @@ Difficulty values that apply to everyone on one relay, edited on a web page: `ad
 - `tools/raid-test.mjs` — raid network test (see **레이드**).
 - `tools/bridge-sim.mjs` — headless 마법사의 탑 runs (endless or a tower) with an all-bot team for every size (see **마법사의 탑**).
 - `tools/tower-net-test.mjs` — 마법사의 탑 network test (see **마법사의 탑**).
+- `tools/balance-sim.mjs` — the bot plays the admin balance test and prints the recommendations, or re-measures `TEAM_FROM_SOLO` with `calibrate` (see **서버 난이도**).
 
 ## Data
 

@@ -9,8 +9,10 @@ import { WEIRD_TYPES } from '../engine.js';
 export class BridgeReferee {
   // send(to, message): to = 사람 id 또는 '*'
   // hazards: 위험 요소를 내보내는가. random: 위험 고르기용 (0~1). level: 노선 (js/bridge/levels.js), 없으면 끝없이
-  constructor({ width, players, send, hazards = true, random = Math.random, level = null }) {
+  // water: false 면 물이 차오르지 않는다 (밸런스 측정: 정한 시간까지 잰다)
+  constructor({ width, players, send, hazards = true, random = Math.random, level = null, water = true }) {
     this.hazards = hazards;
+    this.waterOn = water;
     this.level = level;
     this.random = random;
     this.hazardAt = BRIDGE.HAZARD_FIRST; // 다음 위험을 알릴 시각
@@ -43,7 +45,7 @@ export class BridgeReferee {
   // 탑의 계단을 꼭대기까지 다 쌓았다
   get done() { return !!this.level && this.planks >= this.level.distance; }
   // 물이 차오르는 빠르기 (앞서 있을수록 빨리 따라온다)
-  get speed() { return trainSpeed(this.players.length, this.planks - this.water); }
+  get speed() { return this.waterOn ? trainSpeed(this.players.length, this.planks - this.water) : 0; }
 
   onMessage(from, message) {
     if (message.t === 'sync') return this.sync(from);

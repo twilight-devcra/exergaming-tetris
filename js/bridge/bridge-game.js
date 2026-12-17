@@ -42,7 +42,7 @@ export class BridgeGame {
     }));
     this.link = new FakeLink({ latencyMs: this.settings.bridgeLatencyMs ?? 150, random });
     this.referee = new BridgeReferee({ width: this.width, players: this.players, send: (to, message) => this.link.post('ref', to, message, 1),
-      hazards: this.settings.bridgeHazards ?? true, random, level: this.level });
+      hazards: this.settings.bridgeHazards ?? true, random, level: this.level, water: !this.settings.balance });
     this.link.attach('ref', (from, message) => this.referee.onMessage(from, message), false);
     this.clients = this.players.map((player) => {
       const client = new BridgeClient({ id: player.id, index: player.index, players: team, width: this.width, seed: seed + player.index * 7919, startPlanks: BRIDGE.START_PLANKS,
@@ -54,6 +54,8 @@ export class BridgeGame {
     this.me = this.clients[0];
     this.bots = this.clients.slice(1).map((client, index) => new BridgeBot(client, { skill: 0.85 + ((index * 0.37) % 0.3), random }));
     this.engine = { end: (reason) => this.end(reason), score: 0, lines: 0 };
+    // 밸런스 측정 (js/bridge/balance.js): 내 줄 지우기 시각
+    this.balanceTrace = this.settings.balance ? { clears: [] } : null;
     this.view = headless ? null : new BridgeView(this);
   }
 
@@ -168,11 +170,22 @@ export class BridgeGame {
       for (const bot of this.bots) bot.client.update(deltaSeconds, bot.actions(deltaSeconds), bot.ratio());
     }
     this.frameEvents = [];
+    if (this.balanceTrace) this.traceBalance();
     this.view?.take(this.me.events);
     this.me.events = [];
     for (const bot of this.bots) bot.client.events = [];
     if (this.me.ended) this.end(this.me.ended.result === 'arrived' ? 'arrived' : 'fell');
+    if (this.balanceTrace && this.elapsed >= this.settings.balance.seconds) this.end('time');
   }
+
+  traceBalance() {
+    for (const event of this.me.events) {
+      if (event.type === 'clear') this.balanceTrace.clears.push({ t: this.elapsed, rows: event.rows.length, planks: event.planks });
+    }
+  }
+
+  // 밸런스 측정에서 남은 초 (아니면 null)
+  balanceLeft() { return this.balanceTrace ? Math.max(0, this.settings.balance.seconds - this.elapsed) : null; }
 
   end(reason) {
     if (this.over) return;

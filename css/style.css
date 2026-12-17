@@ -223,6 +223,30 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .difficulty-preview span { font-size: 12px; color: var(--quiet); }
 .difficulty-preview strong { font-family: var(--hud-font); font-size: 15px; }
 
+/* 밸런스 측정 (관리자용): 혼자 2분 뒤 손잡이 두 개와 추천 값 표 */
+.balance-card { width: min(900px, 96vw); display: flex; flex-direction: column; gap: 6px; }
+.balance-card h2 { margin: 4px 0 10px; }
+.balance-card p { margin: 6px 0; max-width: 72ch; }
+.balance-card .result-detail { grid-template-columns: repeat(5, 1fr); margin: 6px 0 10px; }
+.balance-card .result-detail b { font-size: 21px; }
+.balance-card .result-detail small { display: block; font-size: 11px; letter-spacing: 0; margin-top: 2px; }
+.balance-warning { color: var(--warn); font-weight: 700; }
+.balance-knobs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 26px; margin: 8px 0; }
+.balance-knob { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.balance-knob span { font-weight: 700; }
+.balance-knob input { width: 100%; accent-color: var(--accent); }
+.balance-knob b { color: var(--accent); font-size: 18px; }
+.balance-summary { font-size: 14px; color: var(--quiet); }
+.balance-summary b { color: var(--text); }
+.balance-table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 4px; }
+.balance-table th { text-align: left; font-family: var(--hud-font); font-size: 12px; letter-spacing: 0.08em; color: var(--quiet); padding: 10px 8px 4px; border-bottom: 1px solid var(--edge); }
+.balance-table td { padding: 4px 8px; border-bottom: 1px solid var(--edge); }
+.balance-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.balance-table td.why { color: var(--quiet); font-size: 12px; white-space: nowrap; }
+.balance-table tr.changed td { color: var(--text); font-weight: 700; }
+.balance-table tr.changed td.num:nth-child(3) { color: var(--warn); }
+.balance-table tr:not(.changed) td { opacity: 0.7; }
+
 /* 기차: 노선 고르기 */
 .levels-card { width: min(920px, 96vw); display: flex; flex-direction: column; gap: 6px; }
 .levels-card h2 { margin: 0; }

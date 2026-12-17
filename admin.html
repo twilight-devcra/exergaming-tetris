@@ -99,7 +99,7 @@
 
 <script type="module">
   import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning, walkSpeed } from './js/bridge/rules.js';
-  import { tuningId, fieldDefault } from './js/tuning.js';
+  import { tuningId, fieldDefault, receiveServerTuning } from './js/tuning.js';
   import { relayUrlFor } from './js/raid/session.js';
 
   const KEY_STORE = 'pedalblocks.adminKey';
@@ -107,18 +107,19 @@
 
   // 모드마다: 스키마, 기본값, 값 다듬기 (중계에는 { 모드 id: 값 } 으로 간다)
   const MODES = [
-    { id: 'tower', title: '마법사의 탑', schema: TOWER_TUNING, defaults: BRIDGE_DEFAULTS, clean: cleanTowerTuning, summary: towerSummary },
+    { id: 'tower', title: '마법사의 탑', schema: TOWER_TUNING, defaults: BRIDGE_DEFAULTS, clean: cleanTowerTuning, summary: towerSummary, balance: true },
   ];
 
   const $ = (id) => document.getElementById(id);
   const state = { socket: null, key: '', authed: false, saved: {}, draft: {}, savedAt: null, status: null, message: '', retry: null };
 
-  // 주소의 #key= 는 받아 두고 주소에서 지운다
-  const fromHash = new URLSearchParams(location.hash.slice(1)).get('key');
-  if (fromHash) {
-    localStorage.setItem(KEY_STORE, fromHash);
-    history.replaceState(null, '', location.pathname + location.search);
-  }
+  // 주소의 #key= 는 받아 두고, #suggest= (밸런스 측정이 추천한 탑 값) 는 서버 값을 받은 뒤 저장하지 않은 변경으로 띄운다. 둘 다 주소에서 지운다
+  const hash = new URLSearchParams(location.hash.slice(1));
+  const fromHash = hash.get('key');
+  if (fromHash) localStorage.setItem(KEY_STORE, fromHash);
+  let suggestion = null;
+  try { suggestion = hash.get('suggest') ? JSON.parse(hash.get('suggest')) : null; } catch { /* 잘못된 주소 */ }
+  if (fromHash || hash.has('suggest')) history.replaceState(null, '', location.pathname + location.search);
   state.key = localStorage.getItem(KEY_STORE) || '';
 
   let savedSetting = '';
@@ -183,6 +184,12 @@
     takeSaved(data.values || {}, data.savedAt);
     if (data.op === 'set') setBarMessage('저장했어요. 다음 판부터 모든 기기에 적용돼요.', true);
     if (first) render();
+    if (first && suggestion) {
+      state.draft = { ...state.draft, tower: cleanTowerTuning(suggestion) };
+      suggestion = null;
+      setBarMessage('밸런스 측정 추천값을 불러왔어요. 주황색 줄을 확인하고 저장하세요.', true);
+      update();
+    }
     renderStatus();
   }
 
@@ -225,7 +232,10 @@
     for (const mode of MODES) {
       const card = document.createElement('section');
       card.className = 'card';
-      card.innerHTML = `<div class="card-head"><h2>${mode.title}</h2><button type="button" class="link" data-reset-mode="${mode.id}">모두 기본값으로</button></div>`;
+      card.innerHTML = `<div class="card-head"><h2>${mode.title}</h2><span>`
+        + (mode.balance ? '<button type="button" data-balance>테스트 플레이로 추천값 구하기</button> ' : '')
+        + `<button type="button" class="link" data-reset-mode="${mode.id}">모두 기본값으로</button></span></div>`
+        + (mode.balance ? '<p class="small quiet">2분 동안 혼자 한 판 하고, 내 실력과 원하는 빠듯함을 고르면 이 값들을 추천해요. 추천값은 여기로 돌아와 저장하기 전까지 적용되지 않아요.</p>' : '');
       let summary = null;
       for (const field of mode.schema) {
         if (field.group) {
@@ -279,6 +289,12 @@
     setValue(mode, field, event.target.value);
   });
   $('modes').addEventListener('click', (event) => {
+    if (event.target.hasAttribute('data-balance')) {
+      // 밸런스 측정 (index.html?balance): 지금 저장된 서버 값으로 재도록 이 기기에 넣어 두고 간다 (relay= 같은 주소 값은 그대로)
+      if (state.authed) receiveServerTuning(state.saved);
+      location.href = `index.html${location.search ? `${location.search}&` : '?'}balance`;
+      return;
+    }
     if (event.target.dataset.resetMode) {
       state.draft = { ...state.draft, [event.target.dataset.resetMode]: {} };
       setBarMessage('', true);
