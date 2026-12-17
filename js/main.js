@@ -685,7 +685,7 @@ const App = {
         bridgeTeam: 1, bridgeLatencyMs: 0, bridgeHazards: this.balanceKind === 'hazards', bridgeLevel: 0, balance: balanceSettings(this.balanceKind) };
     }
     return {
-      targetRpm: band.targetRpm,
+      targetRpm: this.pedalTarget(),
       revolutionsPerPiece: this.settings.revolutionsPerPiece,
       raid: this.isRaidMode() ? this.raid : null,
       bridgeTeam: this.settings.bridgeTeam,
@@ -1281,7 +1281,7 @@ const App = {
     const pedal = this.pedalInput.pedal;
     if (!this.phoneHost) {
       this.phoneHost = new PhonePedalHost({
-        onRpm: (rpm) => pedal.phoneFrame(rpm * this.phoneScale()),
+        onRpm: (rpm) => pedal.phoneFrame(rpm),
         onPhone: (data) => { if (data.p === 'calibration') this.calibrationWaiter?.(data); },
         onState: (state, code) => {
           const paired = state === 'paired' || (state === 'lost' && pedal.phoneOn);
@@ -1294,11 +1294,17 @@ const App = {
     else this.phoneHost.start();
   },
 
-  // 휴대폰 RPM 을 게임 RPM 으로: 빠르게 재기에서 잰 빠르기가 목표 RPM (페달 막대가 꽉 차는 빠르기) 이 되게 줄인다.
-  // 휴대폰 동작은 페달보다 쉬워서, 그대로 쓰면 금방 최고 빠르기가 된다. 재지 않았으면 그대로
-  phoneScale() {
-    const fast = this.phoneHost?.phone?.fast;
-    return fast > 0 ? this.simulatorTarget() / fast : 1;
+  // 목표 RPM: 보통은 학년대의 값. 휴대폰 페달 (진짜 페달 센서 없이) 을 쓰고 빠르게 재기를 했으면 그 빠르기가 목표다.
+  // 휴대폰 동작은 페달보다 쉬워서 학년 목표는 금방 넘는다. RPM 은 바꾸지 않고 (화면의 RPM 은 언제나 읽은 그대로) 목표를 옮긴다
+  pedalTarget() {
+    const pedal = this.pedalInput?.pedal;
+    const phone = this.phoneHost?.phone;
+    if (pedal?.phoneOn && !pedal.sensorOn && phone?.fast > 0 && !this.phoneOutdated()) return Math.round(phone.fast);
+    return this.gradeTarget();
+  },
+
+  gradeTarget() {
+    return this.settings.bands[bandOf(this.player?.grade).id].targetRpm;
   },
 
   bindPhoneCalibration() {
@@ -1463,8 +1469,8 @@ const App = {
     this.phoneHost.toPhone({ p: 'calibrate', op: 'fast', rpm: Math.round(fast) });
     const reply = await this.waitCalibration(3000);
     if (!reply || !(reply.fast > 0)) return { ok: false, text: '2. 빠르게: 휴대폰에서 답이 없어요. 휴대폰 페이지를 새로 고쳐 보세요.' };
-    const target = this.simulatorTarget();
-    return { ok: true, text: `2. 빠르게: ${Math.round(fast)} RPM. 이제 휴대폰 ${Math.round(fast)} RPM 이 게임의 목표 ${target} RPM 이에요 (페달 막대가 꽉 차요). 휴대폰에 저장했어요.` };
+    const target = this.gradeTarget();
+    return { ok: true, text: `2. 빠르게: ${Math.round(fast)} RPM. 휴대폰을 쓰는 동안은 이것이 목표 RPM 이에요${this.player ? ` (학년 목표 ${target} 대신)` : ''}. 탑에서는 이 빠르기로 페달 막대가 꽉 차고 블록이 가장 빨리 떨어져요. 휴대폰에 저장했어요.` };
   },
 
   // 휴대폰 페이지가 이 게임과 다른 (예전) 코드다: 열어 둔 탭은 새로 고치기 전까지 예전 코드가 돈다
@@ -1560,7 +1566,7 @@ const App = {
   },
 
   simulatorTarget() {
-    return this.game ? this.game.targetRpm : this.settings.bands.g56.targetRpm;
+    return this.game ? this.game.targetRpm : this.pedalTarget();
   },
 
   setAutoRatio(ratio) {
@@ -1612,6 +1618,8 @@ const App = {
     this.tapped = false;
     this.updateSimulatorPanel(rpm);
     this.updatePhoneLive(rpm);
+    // 판 도중에 휴대폰을 붙이거나 빠르게 재기를 해도 목표가 따라간다
+    if (this.game && !this.balanceRun) this.game.settings.targetRpm = this.pedalTarget();
     this.updateTouchPanel();
     this.tickRaid();
     // 휴대폰을 세워 들었다: 가로로 돌릴 때까지 기다린다 (여럿이 하는 판은 연결만 돌린다)

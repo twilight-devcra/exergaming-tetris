@@ -883,7 +883,7 @@ export class BridgeView {
     const gaugeHeight = board.height;
     let y = painter.panel({ x: left, y: gaugeTop, width: sideWidth, height: gaugeHeight }, '페달');
     // 페달 막대: 숫자·눈금 없이 하나뿐. 최근 몇 초 동안 밟은 만큼 천천히 차오르고 (블록이 떨어지는 빠르기와 같은 값),
-    // 목표 속도면 꽉 찬다. 목표보다 빠르면 반짝인다. 색: 빨강 → 노랑 → 초록
+    // 목표 속도면 꽉 찬다 (그보다 빠르게 떨어지지 않는다: BRIDGE.MAX_RATIO). 색: 빨강 → 노랑 → 초록
     const barWidth = cell * 1.6;
     const barX = left + (sideWidth - barWidth) / 2;
     const barTop = y + cell * 0.3;
@@ -893,11 +893,6 @@ export class BridgeView {
     const shown = clamp(gear, 0, 1);
     const color = gear >= 0.85 ? THEME.good : gear >= 0.55 ? THEME.warn : THEME.danger;
     if (shown > 0.01) painter.roundRect(barX, barTop + barHeight * (1 - shown), barWidth, barHeight * shown, cell * 0.3, color);
-    if (gear > 1.05) {
-      context.globalAlpha = 0.25 + 0.25 * Math.sin(this.time * 8);
-      painter.roundRect(barX, barTop, barWidth, barHeight, cell * 0.3, '#ffffff');
-      context.globalAlpha = 1;
-    }
     // 팀
     const teamY = gaugeTop + gaugeHeight - cell * 1.15;
     game.players.forEach((player, index) => {
