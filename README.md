@@ -59,7 +59,7 @@ The panel at the top left is on by default (switch it off in 설정). It's hidde
 
 A phone's motion sensor stands in for the pedal sensor, for testing pedal ideas without a bike.
 
-- **Pair:** click **휴대폰 연결** in the simulator panel. It shows a 4-digit code and the phone page's address (`phone.html` next to the game). Open that on the phone, enter the code and tap 연결 (with no code, the page only tests the sensor). The address links to the page with the code filled in.
+- **Pair:** click **휴대폰 연결** in the simulator panel. It shows a QR code, the phone page's address (`phone.html` next to the game) and a 4-digit code. Scan the QR code to open the page with the code filled in, or type the address and the code, then tap 연결 (with no code, the page only tests the sensor). The QR code comes from `js/qr.js` (byte mode, error correction M, versions 1–10), so the game still has no dependencies.
 - **Locally:** with the game at `http://localhost:5173`, the address uses this PC's WiFi address (`/lan.json` from `server.js`), so the phone and the game meet on the local relay. Android Chrome allows the motion sensor on `http://`; iPhones need HTTPS, so test them on GitHub Pages.
 - **Move:**
   - **On a bike:** the phone on the thigh (pocket or band). One up-and-down of the thigh is one revolution.

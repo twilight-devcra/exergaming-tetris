@@ -4,6 +4,7 @@ import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
 import { PhonePedalHost } from './pedal/phone-link.js';
+import { qrSvg } from './qr.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
 import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
@@ -1319,8 +1320,10 @@ const App = {
     else if (state === 'lost') info.textContent = '연결이 끊겼어요. 다시 연결하는 중…';
     else if (state === 'paired') info.textContent = `휴대폰 연결됨 (${code}번)`;
     else if (state === 'waiting') {
-      info.innerHTML = '';
-      info.append('휴대폰에서 ', Object.assign(document.createElement('a'), { textContent: address, href: `${url.href.split('#')[0]}#code=${code}`, target: '_blank' }),
+      // QR 코드에는 번호까지 넣은 주소: 찍으면 번호가 채워진 채로 열린다
+      const link = `${url.href.split('#')[0]}#code=${code}`;
+      info.innerHTML = `<div class="sim-qr">${qrSvg(link)}</div>`;
+      info.append('휴대폰으로 찍거나, ', Object.assign(document.createElement('a'), { textContent: address, href: link, target: '_blank' }),
         ' 를 열고 이 번호를 넣으세요', document.createElement('br'),
         Object.assign(document.createElement('strong'), { textContent: code }));
     }
