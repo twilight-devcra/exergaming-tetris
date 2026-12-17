@@ -32,7 +32,7 @@ function feetRecording(rpmAt, seconds, { jitter = 0.08, small = 0.35 } = {}) {
 }
 
 const SUMMARY = process.argv.includes('--summary');
-const g = 9.81, TAU = 2 * Math.PI;
+const TAU = 2 * Math.PI;
 // 휴대폰처럼 0.25초마다 읽고 1초마다 보인다
 function readAll(cal, rec) {
   const m = new MotionCadence(cal);
