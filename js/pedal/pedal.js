@@ -2,8 +2,9 @@
 // 입력원 (우선순위 순):
 //  1. 센서 파형(lz) 케이던스 — js/pedal/cadence-est.js. 파형이 LZ_STALE_MS 넘게 끊기면 2로
 //  2. 센서 avg_rpm (WORKOUT, 약 1초마다, 지연 약 4초)
-//  3. 자동 페달 (PC 테스트용): 정해 둔 RPM 을 그대로 낸다
-//  4. 키보드: A / D 를 번갈아 누르면 한 번에 반 바퀴
+//  3. 휴대폰 (phone.html, js/pedal/phone-link.js): 휴대폰이 잰 RPM. PHONE_STALE_MS 넘게 소식이 없으면 0
+//  4. 자동 페달 (PC 테스트용): 정해 둔 RPM 을 그대로 낸다
+//  5. 키보드: A / D 를 번갈아 누르면 한 번에 반 바퀴
 const lerp = (start, end, amount) => start + (end - start) * amount;
 
 export class Pedal {
@@ -18,6 +19,9 @@ export class Pedal {
     this.zeroRun = 0;
     this.lzRpm = 0;
     this.lzAt = -Infinity;
+    this.phoneOn = false;      // 휴대폰이 짝지어져 있다
+    this.phoneRpm = 0;
+    this.phoneAt = -Infinity;
     this.autoRpm = 0;          // 자동 페달 RPM. 0 = 끔
     this.revolutions = 0;      // 누적 바퀴 수 (게임이 읽고 쓴다)
   }
@@ -52,6 +56,17 @@ export class Pedal {
     this.lzRpm = rpm;
   }
 
+  setPhone(connected) {
+    this.phoneOn = connected;
+    this.phoneRpm = 0;
+    this.phoneAt = performance.now();
+  }
+
+  phoneFrame(rpm) {
+    this.phoneAt = performance.now();
+    this.phoneRpm = Number.isFinite(rpm) ? Math.max(0, Math.min(200, rpm)) : 0;
+  }
+
   get lzLive() {
     return this.sensorOn && performance.now() - this.lzAt < Pedal.LZ_STALE_MS;
   }
@@ -67,6 +82,7 @@ export class Pedal {
 
   get source() {
     if (this.sensorOn) return this.lzLive ? 'sensor-wave' : 'sensor';
+    if (this.phoneOn) return 'phone';
     if (this.autoRpm > 0) return 'auto';
     return 'keyboard';
   }
@@ -77,6 +93,7 @@ export class Pedal {
       if (now - this.sensorAt > Pedal.SENSOR_STALE_MS) return 0;
       return this.sensorSeen ? this.sensorRpm : this.smoothed;
     }
+    if (this.phoneOn) return now - this.phoneAt > Pedal.PHONE_STALE_MS ? 0 : this.phoneRpm;
     if (this.autoRpm > 0) return this.autoRpm;
     const strokeTimes = this.strokeTimes;
     if (strokeTimes.length < 2) return 0;
@@ -107,3 +124,4 @@ export class Pedal {
 Pedal.SENSOR_ZERO_GRACE = 3;
 Pedal.SENSOR_STALE_MS = 4000;
 Pedal.LZ_STALE_MS = 1000;
+Pedal.PHONE_STALE_MS = 1500;

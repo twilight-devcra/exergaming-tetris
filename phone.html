@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="robots" content="noindex">
+  <title>페달 블록 · 휴대폰 페달</title>
+  <link rel="icon" href="data:,">
+  <style>
+    /* 휴대폰 페달: 휴대폰의 움직임 센서로 페달을 흉내 낸다 (js/pedal/motion-cadence.js, js/pedal/phone-link.js) */
+    :root {
+      --bg: #0b1016; --panel: #121b26; --edge: rgba(255, 255, 255, 0.12);
+      --text: #ece8e1; --quiet: #8a96a3; --accent: #22e5ff; --good: #b8ff3d; --warn: #ffb020; --danger: #ff3b5c;
+      font-family: "Noto Sans KR", "Pretendard", "Malgun Gothic", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-size: 15px; line-height: 1.5; }
+    main { max-width: 460px; margin: 0 auto; padding: 20px 18px 40px; }
+    h1 { font-size: 22px; margin: 0 0 2px; font-weight: 900; }
+    p { margin: 6px 0; }
+    .quiet { color: var(--quiet); }
+    .small { font-size: 13px; }
+    .hidden { display: none !important; }
+    .card { background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 14px 16px; margin-top: 14px; }
+    .row { display: flex; gap: 8px; }
+    input { flex: 1; min-width: 0; font: inherit; font-size: 26px; letter-spacing: 0.3em; text-align: center; color: var(--text);
+      background: #070b10; border: 1px solid var(--edge); border-radius: 6px; padding: 8px; }
+    input:focus { outline: none; border-color: var(--accent); }
+    button { font: inherit; font-weight: 700; color: #04161a; background: var(--accent); border: 0; border-radius: 6px; padding: 10px 18px; }
+    button.plain { color: var(--text); background: transparent; border: 1px solid var(--edge); }
+    .status { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--quiet); flex: none; }
+    .dot.on { background: var(--good); } .dot.wait { background: var(--warn); } .dot.bad { background: var(--danger); }
+    .rpm { font-size: 72px; font-weight: 900; line-height: 1; text-align: center; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+    .rpm small { font-size: 18px; font-weight: 700; color: var(--quiet); }
+    .stats { display: flex; justify-content: space-between; color: var(--quiet); font-size: 13px; margin-top: 10px; }
+    .meter { height: 8px; background: #070b10; border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    .meter div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+    ol { margin: 6px 0 0; padding-left: 20px; } li { margin: 4px 0; }
+    .warn { color: var(--warn); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>휴대폰 페달</h1>
+  <p class="quiet small">페달 센서가 없을 때, 휴대폰의 움직임 센서로 페달을 대신합니다. 시험용입니다.</p>
+
+  <div id="unsupported" class="card warn hidden"></div>
+
+  <div class="card">
+    <p class="small quiet">게임 화면 왼쪽 위 페달 시뮬레이터의 <strong>휴대폰 연결</strong>을 누르면 번호 네 자리가 나옵니다.</p>
+    <form id="join-form" class="row" style="margin-top:8px">
+      <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="0000" autocomplete="off">
+      <button id="join" type="submit">연결</button>
+    </form>
+    <div class="status"><span id="dot" class="dot"></span><span id="status">번호를 넣고 연결을 누르세요. 번호 없이 누르면 센서만 시험합니다.</span></div>
+  </div>
+
+  <div class="card">
+    <div class="rpm"><span id="rpm">0</span> <small>RPM</small></div>
+    <div class="stats"><span>바퀴 <strong id="revs">0</strong></span><span>흔들림 축 <strong id="axis">-</strong></span></div>
+    <div class="small quiet" style="margin-top:10px">움직임 세기</div>
+    <div class="meter"><div id="meter"></div></div>
+  </div>
+
+  <div class="card small">
+    <strong>쓰는 법</strong>
+    <ol>
+      <li><strong>자전거:</strong> 휴대폰을 허벅지 위에 두고 (주머니나 밴드) 페달을 밟습니다. 허벅지가 한 번 오르내릴 때가 한 바퀴입니다.</li>
+      <li><strong>자전거가 없으면:</strong> 휴대폰을 손에 쥐고 페달처럼 작은 원을 그립니다. 한 바퀴에 원 하나입니다.</li>
+      <li>화면은 켜 둡니다. 화면이 꺼지면 센서가 멈추고 게임은 0 RPM 으로 봅니다.</li>
+    </ol>
+  </div>
+</main>
+
+<script type="module">
+  import { MotionCadence } from './js/pedal/motion-cadence.js';
+  import { PhonePedalClient, PHONE_SEND_MS } from './js/pedal/phone-link.js';
+
+  const $ = (id) => document.getElementById(id);
+  const cadence = new MotionCadence();
+  let sensing = false;
+  let lastMotion = 0;
+  let wakeLock = null;
+
+  const params = new URLSearchParams(location.hash.slice(1) || location.search);
+  if (params.get('code')) $('code').value = params.get('code').replace(/\D/g, '').slice(0, 4);
+
+  if (!window.isSecureContext) {
+    showUnsupported('이 주소는 HTTPS 가 아니라 움직임 센서를 쓸 수 없습니다. GitHub Pages 주소 (https://…github.io/…/phone.html) 로 여세요.');
+  } else if (typeof DeviceMotionEvent === 'undefined') {
+    showUnsupported('이 기기나 브라우저에는 움직임 센서가 없습니다.');
+  }
+
+  function showUnsupported(text) {
+    $('unsupported').textContent = text;
+    $('unsupported').classList.remove('hidden');
+  }
+
+  function setStatus(kind, text) {
+    $('dot').className = `dot ${kind}`;
+    $('status').textContent = text;
+  }
+
+  const client = new PhonePedalClient({
+    onState(state, pcHere) {
+      if (state === 'connecting') setStatus('wait', '연결하는 중…');
+      else if (state === 'joined') setStatus(pcHere ? 'on' : 'wait', pcHere ? `게임과 연결됐어요 (${client.room}번)` : `${client.room}번 방에 들어왔지만 게임 화면이 지금 연결돼 있지 않아요`);
+      else if (state === 'no-room') setStatus('bad', '그 번호가 없어요. 게임 화면의 번호를 다시 확인하세요.');
+      else if (state === 'lost') setStatus('bad', '연결이 끊겼어요. 다시 연결하고 있어요…');
+    },
+  });
+
+  // iOS 는 버튼을 눌렀을 때만 센서 허락을 물을 수 있다
+  async function startSensor() {
+    if (sensing) return true;
+    if (typeof DeviceMotionEvent === 'undefined') return false;
+    if (typeof DeviceMotionEvent.requestPermission === 'function') {
+      try {
+        if (await DeviceMotionEvent.requestPermission() !== 'granted') { setStatus('bad', '움직임 센서를 허락하지 않았어요.'); return false; }
+      } catch { setStatus('bad', '움직임 센서를 허락받지 못했어요.'); return false; }
+    }
+    window.addEventListener('devicemotion', (event) => {
+      const a = event.accelerationIncludingGravity;
+      if (!a) return;
+      lastMotion = performance.now();
+      cadence.sample(a.x, a.y, a.z, event.timeStamp || lastMotion);
+    });
+    sensing = true;
+    keepAwake();
+    setTimeout(() => { if (!lastMotion) showUnsupported('움직임 센서 값이 오지 않아요. 브라우저 설정에서 움직임 센서를 허락했는지 확인하세요.'); }, 2000);
+    return true;
+  }
+
+  async function keepAwake() {
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* 화면을 직접 켜 둔다 */ }
+  }
+  // 화면이 가려지면 브라우저가 화면 켜 두기를 풀어 버린다: 돌아오면 다시
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && sensing && (!wakeLock || wakeLock.released)) keepAwake(); });
+
+  $('join-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!await startSensor()) return;
+    const code = $('code').value.replace(/\D/g, '');
+    if (code.length === 4) client.join(code);
+    else if (code.length) setStatus('bad', '번호는 네 자리예요.');
+    else setStatus('wait', '센서만 시험하는 중 (게임과 연결하지 않음)');
+  });
+
+  setInterval(() => {
+    const now = performance.now();
+    // devicemotion 의 timeStamp 와 performance.now() 는 같은 시계다
+    const rpm = sensing && now - lastMotion < 1000 ? cadence.rpm(now) : 0;
+    $('rpm').textContent = Math.round(rpm);
+    $('revs').textContent = cadence.revolutions;
+    $('axis').textContent = sensing ? 'XYZ'[cadence.axis] : '-';
+    $('meter').style.width = `${Math.min(100, cadence.amplitude / 4 * 100)}%`;
+    client.sendRpm(rpm, cadence.revolutions);
+  }, PHONE_SEND_MS);
+</script>
+</body>
+</html>

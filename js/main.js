@@ -3,6 +3,7 @@ import { Game } from './game.js';
 import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
+import { PhonePedalHost } from './pedal/phone-link.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
 import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning } from './bridge/rules.js';
@@ -1270,6 +1271,43 @@ const App = {
       button.onclick = () => this.setAutoRatio(Number(button.dataset.auto));
     });
     $('#sim-slider').oninput = (event) => this.setAutoRpm(Number(event.target.value));
+    $('#sim-phone').onclick = () => this.togglePhonePedal();
+  },
+
+  // 휴대폰 페달 (phone.html): 중계에 숨은 방을 만들고 번호를 보인다. 휴대폰이 들어와 있는 동안은 휴대폰 RPM 을 쓴다
+  togglePhonePedal() {
+    const pedal = this.pedalInput.pedal;
+    if (!this.phoneHost) {
+      this.phoneHost = new PhonePedalHost({
+        onRpm: (rpm) => pedal.phoneFrame(rpm),
+        onState: (state, code) => {
+          const paired = state === 'paired' || (state === 'lost' && pedal.phoneOn);
+          if (paired !== pedal.phoneOn) pedal.setPhone(paired);
+          this.showPhonePedal(state, code);
+        },
+      });
+    }
+    if (this.phoneHost.wanted) this.phoneHost.stop();
+    else this.phoneHost.start();
+  },
+
+  showPhonePedal(state, code) {
+    const info = $('#sim-phone-info');
+    $('#sim-phone').textContent = state === 'off' ? '휴대폰 연결' : '휴대폰 끊기';
+    info.classList.toggle('hidden', state === 'off');
+    // 휴대폰의 움직임 센서는 HTTPS 에서만 열린다: 이 페이지가 HTTPS 가 아니면 GitHub Pages 의 phone.html 을 쓴다
+    const base = location.protocol === 'https:' ? new URL('phone.html', location.href) : new URL('https://twilight-devcra.github.io/exergaming-tetris/phone.html');
+    const relay = new URLSearchParams(location.search).get('relay');
+    if (relay) base.searchParams.set('relay', relay);
+    const address = `${base.host}${base.pathname}${base.search}`;
+    if (state === 'connecting') info.textContent = '연결하는 중…';
+    else if (state === 'lost') info.textContent = '연결이 끊겼어요. 다시 연결하는 중…';
+    else if (state === 'paired') info.textContent = `휴대폰 연결됨 (${code}번)`;
+    else if (state === 'waiting') {
+      info.innerHTML = '';
+      info.append('휴대폰에서 ', Object.assign(document.createElement('span'), { textContent: address }), ' 를 열고 이 번호를 넣으세요', document.createElement('br'),
+        Object.assign(document.createElement('strong'), { textContent: code }));
+    }
   },
 
   simulatorTarget() {
@@ -1304,7 +1342,7 @@ const App = {
 
   updateSimulatorPanel(rpm) {
     if (!this.settings.showSimulator) return;
-    const sourceNames = { 'sensor-wave': '센서 (파형)', sensor: '센서', auto: '자동', keyboard: 'A/D 키' };
+    const sourceNames = { 'sensor-wave': '센서 (파형)', sensor: '센서', phone: '휴대폰', auto: '자동', keyboard: 'A/D 키' };
     $('#sim-source').textContent = sourceNames[this.pedalInput.pedal.source];
     $('#sim-rpm').textContent = Math.round(rpm);
     const target = this.simulatorTarget();

@@ -215,6 +215,9 @@ input[type="text"]:focus { outline: none; border-color: var(--accent); }
 .sim-presets button { flex: 1; padding: 4px 0; font-size: 11px; clip-path: none; }
 #sim-slider { width: 100%; margin: 8px 0 4px; accent-color: var(--accent); }
 .sim-hint { color: var(--quiet); font-size: 11px; line-height: 1.5; font-family: var(--body-font); }
+.sim-phone { width: 100%; margin-top: 8px; padding: 5px 0; font-size: 11px; clip-path: none; }
+#sim-phone-info { margin-top: 6px; word-break: break-all; }
+#sim-phone-info strong { color: var(--text); font-family: var(--hud-font); font-size: 20px; letter-spacing: 0.15em; }
 .settings-subtabs button.changed::after { content: " •"; color: #ffd76a; }
 .room-difficulty { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
 .room-difficulty .difficulty-value { min-width: 130px; text-align: center; font-family: var(--hud-font); font-weight: 700; font-size: 18px; }
