@@ -467,6 +467,27 @@ Only rocks clearly cost the bot anything. Real players forget what's under the f
 
 **Bot runs:** `node tools/balance-sim.mjs [runs] [skill 0–6] [tightness 0–4]` for the basic test, `node tools/balance-sim.mjs hazards [runs]` for the hazard test.
 
+### Play records (플레이 기록)
+
+Every finished game is sent to the relay for balance tuning. Code: `js/session-log.js` (device), `relay/relay.js` (storage), `js/session-stats.js` (tables).
+
+- **What's sent:** the game record without class, number, name, per-second RPM or race distance trace. Grade stays. Ratings follow as separate records (`kind: 'rating'`), balance tests as `kind: 'balance'`.
+- **When:** the device queues records (`pedalblocks.sessionQueue`, last 300) and sends them after each game and on start. Only records the relay acknowledges leave the queue, so offline games go later.
+- **Stored:** `.relay/sessions.jsonl`, one record per line, de-duplicated by id. The relay accepts up to 600 records a minute per connection, 32 KB each, and stops at 200 MB.
+- **Tower detail:** the device that ran the referee (solo, or the host) adds `detail` (`telemetry()` in `js/bridge/referee.js`):
+  - Per seat: pieces, cells, lines, zone wipes, merged cells, hazards received, bot or not.
+  - Every 5 s: seconds, team lines, height, water, filled cells, holes, pieces per seat.
+  - Every hazard: time, kind, targets. Plus the closest the water came and how often it reached the team.
+  - Every tablet also records bots, hazards on, hazards on it, and the tower values in force.
+- **Admin page card** (after the key; 새로 고침 reloads):
+  - Filters: period, sensor-only, the tower values saved now, games under 30 s.
+  - 마법사의 탑 per tower and team size: success, stars, time, height, lines and steps per minute, board fill, closest water, water reached, zone wipes, rating.
+  - Per seat (solo players, team players, bots): pieces, cells and lines per minute, share of team lines, wipes, merged cells, hazards.
+  - Hazard impact: target's pieces per minute, team lines per minute and holes per minute during each kind's window (warning to 6 s after), against hazard-free stretches. Pooled across games, so rough.
+  - Endless per minute: lines per minute, board fill, holes, steps to the water, games still going.
+  - Raid per difficulty, race per grade, and pooled balance tests from every device.
+- **Buttons:** JSON 내려받기 saves the loaded records (the last 5,000). 보관하고 비우기 renames the file to `sessions-<date>.jsonl` and starts a new one.
+
 ## Code map
 
 | Path | What |
@@ -483,6 +504,7 @@ Only rocks clearly cost the bot anything. Real players forget what's under the f
 | `js/bridge/` | 마법사의 탑: `rules.js`, `referee.js`, `client.js`, `bot.js`, `net.js`, `link.js`, `levels.js`, `bridge-game.js`, `bridge-draw.js`, `tower-art.js`, `balance.js` |
 | `js/room-list.js` | The 열린 방 list |
 | `js/tuning.js`, `admin.html` | Server difficulty values and their page |
+| `js/session-log.js`, `js/session-stats.js` | Play records: queue and send, then the admin tables |
 | `relay/relay.js` | Relay: rooms, host takeover, room list, server values, admin key. `server.js` attaches it |
 | `tools/` | `simulate.mjs`, `raid-test.mjs`, `bridge-sim.mjs`, `tower-net-test.mjs`, `balance-sim.mjs`, `relay-host/` |
 
@@ -491,14 +513,14 @@ Only rocks clearly cost the bot anything. Real players forget what's under the f
 
 ## Data
 
-- **Stored on the tablet** for each game: grade, class, number, score, cadence stats, a per-second RPM trace and the kid's 1–3 rating. No names.
+- **Stored on the tablet** for each game (an anonymous copy also goes to the relay, see Play records): grade, class, number, score, cadence stats, a per-second RPM trace and the kid's 1–3 rating. No names.
 - **Class standings:** per class, the average of every student's best score this week, kept separately per mode and grade.
 - **Export:** 설정 → 기록 → CSV 내보내기, with a `playedAgain` column (the same student started another game within 10 minutes).
 
 ## Known gaps
 
 - No numbers are tuned with real kids yet (including raid HP and attack timing, tuned against bots).
-- Records live on one tablet. There's no sync; the relay stores nothing but server values.
+- Game records live on one tablet. The relay keeps only anonymous play records and server values, so class standings don't sync.
 - The public relay is up only while the development PC is on. Without it, rooms from the Pages build can't connect (혼자 하기 still works).
 - No PIN lock on settings.
 - The gamepad mapping is assumed (`GAMEPAD` in `js/controls.js`).

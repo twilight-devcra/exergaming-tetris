@@ -171,6 +171,7 @@ export class BridgeGame {
       for (const bot of this.bots) bot.client.update(deltaSeconds, bot.actions(deltaSeconds), bot.ratio());
     }
     this.frameEvents = [];
+    for (const event of this.me.events) if (event.type === 'hazard' && event.phase === 'warn' && event.mine) this.hazardsOnMe = (this.hazardsOnMe || 0) + 1;
     if (this.balanceTrace) this.traceBalance();
     this.view?.take(this.me.events);
     this.me.events = [];
@@ -255,6 +256,16 @@ export class BridgeGame {
       level: this.level?.id || 0,
       arrived: this.overReason === 'arrived',
       stars: this.overReason === 'arrived' ? starsFor(this.level, this.elapsed) : 0,
+      // 밸런스 조정용 (js/session-log.js 가 중계에 올린다)
+      bots: this.players.filter((player) => player.bot).length,
+      hazardsOn: this.settings.bridgeHazards ?? true,
+      hazardsOnMe: this.hazardsOnMe || 0,
+      tuning: this.tuning,
+      meIndex: this.meIndex,
+      ranReferee: !this.networked || this.isHost,
+      // 심판을 돌린 기기 (혼자, 방장): 사람마다·시간 흐름·위험 요소 (js/bridge/referee.js telemetry)
+      detail: !this.networked || this.isHost
+        ? { ...this.referee.telemetry(), bots: this.players.map((player) => !!player.bot) } : null,
     };
   }
 

@@ -15,6 +15,7 @@ import { THEMES, applyTheme } from './theme.js';
 import { RaidSession, relayUrlFor } from './raid/session.js';
 import { TowerSession } from './bridge/net.js';
 import { RoomList } from './room-list.js';
+import { queueGame, queueRating, queueBalance, flushSessions } from './session-log.js';
 import { RAID, RAID_TUNING, cleanManual, levelValue, tuningId, difficultyName, DIFFICULTY_MIN, DIFFICULTY_MAX } from './raid/boss.js';
 import {
   GRADE_BANDS, bandOf, gradeLabel, loadSettings, saveSettings, saveGame, updateGame, loadGames, clearGames,
@@ -113,6 +114,7 @@ const App = {
     this.bindSimulator();
     this.bindTouch();
     this.bindBalance();
+    flushSessions(this.settings.raidRelay); // 지난번에 못 보낸 판 기록
     this.controls.onRawKey = (event) => this.onRawKey(event);
     $('#game').addEventListener('pointerdown', () => { this.tapped = true; });
     this.pedalInput.onStatus = (state, detail) => this.showPedalStatus(state, detail);
@@ -739,6 +741,7 @@ const App = {
       this.balanceRun = false;
       this.balanceMeasure = measureBalance(this.game);
       if (this.balanceMeasure.hazardReport) this.saveHazardEvents(this.balanceMeasure.hazardReport.events);
+      this.logBalance(this.balanceMeasure);
       this.renderBalance();
       return;
     }
@@ -756,6 +759,8 @@ const App = {
       rating: null,
     };
     saveGame(record);
+    queueGame(record); // 밸런스 조정용으로 중계에 (이름·반·번호 없이, js/session-log.js)
+    flushSessions(this.settings.raidRelay);
     this.lastRecordId = record.id;
     this.renderResult(record, previousBest);
     // 레이스를 끝까지 달렸으면 결과 화면 전에 최종 순위 장면
@@ -841,6 +846,19 @@ const App = {
     } catch {
       return [];
     }
+  },
+
+  // 밸런스 측정도 중계에 남긴다: 여러 기기의 위험 요소 측정을 관리 화면에서 모아 본다
+  logBalance(measure) {
+    const { hazardReport, ...rest } = measure;
+    queueBalance({
+      ...rest,
+      sig: hazardSignature(serverTuning().tower),
+      tuning: serverTuning().tower || {},
+      hazardEvents: hazardReport ? hazardReport.events.map((event) => ({ kind: event.kind, t: event.t, lostSeconds: event.lostSeconds, holes: event.holes, wipes: event.wipes })) : null,
+      cleanPace: hazardReport?.cleanPace ?? null,
+    });
+    flushSessions(this.settings.raidRelay);
   },
 
   saveHazardEvents(events) {
@@ -955,7 +973,10 @@ const App = {
     document.querySelectorAll('.rating .face').forEach((button) => {
       button.onclick = () => {
         document.querySelectorAll('.rating .face').forEach((face) => face.classList.toggle('selected', face === button));
-        if (this.lastRecordId) updateGame(this.lastRecordId, { rating: Number(button.dataset.rating) });
+        if (!this.lastRecordId) return;
+        updateGame(this.lastRecordId, { rating: Number(button.dataset.rating) });
+        queueRating(this.lastRecordId, Number(button.dataset.rating));
+        flushSessions(this.settings.raidRelay);
       };
     });
     $('#btn-again').onclick = () => (this.isRaidMode() || this.towerStart ? this.openLobby() : this.startCountdown());

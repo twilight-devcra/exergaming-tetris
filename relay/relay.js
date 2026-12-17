@@ -15,6 +15,9 @@
 //   { t: 'admin', key, op, values }    관리 화면(admin.html)만. op = 'get' | 'set' (values = 서버 난이도 값 전체)
 //                                      → { t: 'admin', ok, values, savedAt, status } 또는 { t: 'admin', ok: false, reason: 'bad-key' }
 //                                      열쇠를 ADMIN_TRIES 번 틀린 연결은 닫는다
+//                                      op = 'sessions' → { t: 'sessions', records, total, bytes } 판 기록 (최근 SESSIONS_SEND 개)
+//                                      op = 'sessions-archive' → 판 기록 파일을 날짜 붙인 이름으로 옮기고 새로 시작한다
+//   { t: 'log', records }              판 기록 (js/session-log.js) → { t: 'logged', ids } 받은 id (이미 있던 것 포함: 기기는 대기열에서 지운다)
 // 중계 → 클라이언트
 //   { t: 'welcome', room, host, members }   members = [{ id, connected }]
 //   { t: 'members', host, members }         누가 들어오고 나가거나 방장이 바뀌면
@@ -26,6 +29,7 @@
 // 모두 끊긴 방에서는 빼지 않는다: 와이파이가 다 같이 끊겼다 돌아와도 같은 방에 다시 들어간다.
 // 서버 난이도 값과 관리 열쇠는 DATA_DIR (RELAY_DATA, 기본 저장소의 .relay/, git 이 무시한다) 에 둔다:
 //   tuning.json   { values, savedAt }. 중계는 값의 뜻을 모른다 (모드: { 'KEY' | 'KEY.i': 수 }) — 범위는 태블릿이 맞춘다
+//   sessions.jsonl 판 기록 한 줄에 하나 (밸런스 조정용. 이름·반·번호 없음). 중계는 모양과 크기만 본다
 //   admin-key.txt 관리 열쇠 (ADMIN_KEY 가 없으면 시작할 때 만든다). 고치면 다시 띄우지 않아도 다음 관리 메시지부터 새 열쇠
 const crypto = require('crypto');
 const fs = require('fs');
@@ -41,6 +45,12 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const DATA_DIR = process.env.RELAY_DATA || path.join(__dirname, '..', '.relay');
 const ADMIN_TRIES = 5;
 const MAX_TUNING_BYTES = 16 * 1024;
+const SESSIONS_FILE = 'sessions.jsonl';
+const MAX_RECORD_BYTES = 32 * 1024;
+const MAX_SESSIONS_BYTES = 200 * 1024 * 1024; // 넘으면 더 받지 않는다 (관리 화면에서 보관하고 비운다)
+const LOG_PER_MINUTE = 600;                   // 연결 하나가 1분에 보낼 수 있는 기록
+const SESSIONS_SEND = 5000;
+const LOG_KINDS = new Set(['game', 'rating', 'balance']);
 
 const rooms = new Map(); // code → { code, host, members: Map id → { id, socket, joinedAt }, hostTimer, idleTimer }
 const sockets = new Set(); // 지금 붙어 있는 모든 연결 (방에 없는 방 목록·관리 화면 포함)
@@ -231,6 +241,11 @@ function handleAdmin(socket, message) {
     if (socket.badKeys >= ADMIN_TRIES) socket.close();
     return;
   }
+  if (message.op === 'sessions') return socket.send(sessionsMessage());
+  if (message.op === 'sessions-archive') {
+    archiveSessions();
+    return socket.send(sessionsMessage());
+  }
   if (message.op === 'set') {
     const values = cleanTuningValues(message.values);
     if (JSON.stringify(values).length > MAX_TUNING_BYTES) return socket.send({ t: 'admin', ok: false, reason: 'too-big' });
@@ -244,6 +259,64 @@ function handleAdmin(socket, message) {
   }
   const { values, savedAt } = readTuning();
   socket.send({ t: 'admin', ok: true, op: message.op === 'set' ? 'set' : 'get', values, savedAt, status: serverStatus() });
+}
+
+// ---------- 판 기록 (밸런스 조정용, js/session-log.js) ----------
+let sessionIds = null; // 받은 기록 id (같은 기록을 두 번 적지 않는다)
+const sessionsPath = () => path.join(DATA_DIR, SESSIONS_FILE);
+
+function readSessions() {
+  try { return fs.readFileSync(sessionsPath(), 'utf8').split('\n').filter(Boolean).flatMap((line) => { try { return [JSON.parse(line)]; } catch { return []; } }); } catch { return []; }
+}
+
+function knownIds() {
+  if (!sessionIds) sessionIds = new Set(readSessions().map((record) => record.id));
+  return sessionIds;
+}
+
+function handleLog(socket, message) {
+  if (!Array.isArray(message.records)) return;
+  const now = Date.now();
+  if (!socket.logWindow || now - socket.logWindow.at > 60000) socket.logWindow = { at: now, count: 0 };
+  if (socket.logWindow.count >= LOG_PER_MINUTE) return; // 답하지 않는다: 기기가 나중에 다시 보낸다
+  const ids = knownIds();
+  const accepted = [];
+  const lines = [];
+  for (const record of message.records.slice(0, 200)) {
+    if (!record || typeof record !== 'object' || Array.isArray(record) || !LOG_KINDS.has(record.kind)) continue;
+    if (typeof record.id !== 'string' || !/^[\w.-]{4,80}$/.test(record.id)) continue;
+    socket.logWindow.count++;
+    accepted.push(record.id);
+    if (ids.has(record.id)) continue;
+    const text = JSON.stringify({ ...record, receivedAt: now });
+    if (text.length > MAX_RECORD_BYTES) continue; // 너무 크면 버린다 (다시 보내지 않게 받은 것으로 친다)
+    ids.add(record.id);
+    lines.push(text);
+  }
+  if (lines.length) {
+    let size = 0;
+    try { size = fs.statSync(sessionsPath()).size; } catch { /* 처음 */ }
+    if (size > MAX_SESSIONS_BYTES) return; // 꽉 찼다: 기기의 대기열에 남긴다
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.appendFileSync(sessionsPath(), lines.join('\n') + '\n');
+    } catch {
+      return;
+    }
+  }
+  socket.send({ t: 'logged', ids: accepted });
+}
+
+function sessionsMessage() {
+  const all = readSessions();
+  let bytes = 0;
+  try { bytes = fs.statSync(sessionsPath()).size; } catch { /* 없음 */ }
+  return { t: 'sessions', records: all.slice(-SESSIONS_SEND), total: all.length, bytes };
+}
+
+function archiveSessions() {
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  try { fs.renameSync(sessionsPath(), path.join(DATA_DIR, `sessions-${stamp}.jsonl`)); } catch { /* 없었다 */ }
 }
 
 // ---------- 방 ----------
@@ -351,6 +424,8 @@ function handle(socket, text) {
     socket.send({ t: 'pong', at: message.at });
   } else if (message.t === 'admin') {
     handleAdmin(socket, message);
+  } else if (message.t === 'log') {
+    handleLog(socket, message);
   } else if (message.t === 'create' && memberId) {
     const code = rooms.size < MAX_ROOMS ? newRoomCode() : null;
     if (!code) return socket.send({ t: 'error', reason: 'room-full' });

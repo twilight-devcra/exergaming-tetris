@@ -60,6 +60,17 @@
     .message.ok { color: var(--good); }
     form.key { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
     form.key input { flex: 1; min-width: 220px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 4px; align-items: center; }
+    .filters select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--edge); border-radius: 6px; padding: 3px 6px; }
+    .scroll { overflow-x: auto; }
+    table.stats { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    table.stats th, table.stats td { padding: 4px 9px; text-align: right; border-bottom: 1px solid var(--edge); }
+    table.stats th { color: var(--quiet); font-weight: 600; font-size: 12px; }
+    table.stats th:first-child, table.stats td:first-child { text-align: left; }
+    table.stats tr.base td { color: var(--quiet); }
+    .up { color: var(--good); }
+    .down { color: var(--danger); }
+    ul.notes { margin: 6px 0 0; padding-left: 18px; color: var(--quiet); font-size: 12px; }
     @media (max-width: 620px) {
       .row { grid-template-columns: minmax(0, 1fr) 92px; }
       .row input[type="range"] { grid-column: 1 / -1; grid-row: 2; }
@@ -74,7 +85,7 @@
   <section class="card">
     <div class="card-head">
       <h2><span id="conn-dot" class="dot"></span><span id="conn-text">연결 중…</span></h2>
-      <span class="small quiet" id="relay-url"></span>
+      <span class="small quiet"><span id="relay-url"></span> · <a href="#log-card" style="color: var(--accent)">플레이 기록 ↓</a></span>
     </div>
     <div id="status" class="small quiet"></div>
     <ul id="rooms" class="rooms small"></ul>
@@ -87,6 +98,25 @@
   </section>
 
   <div id="modes"></div>
+
+  <section class="card hidden" id="log-card">
+    <div class="card-head">
+      <h2>플레이 기록</h2>
+      <span>
+        <button id="log-refresh" type="button">새로 고침</button>
+        <button id="log-download" type="button">JSON 내려받기</button>
+        <button id="log-archive" type="button" class="link">보관하고 비우기</button>
+      </span>
+    </div>
+    <p class="small quiet">끝난 판마다 기기가 보내요. 이름·반·번호는 없어요 (학년만).</p>
+    <div class="filters small">
+      <label>기간 <select id="log-days"><option value="0">전체</option><option value="1">최근 24시간</option><option value="7">최근 7일</option><option value="30">최근 30일</option></select></label>
+      <label><input type="checkbox" id="log-sensor"> 페달 센서로 한 판만</label>
+      <label><input type="checkbox" id="log-tuning"> 탑: 지금 저장된 값으로 한 판만</label>
+      <label><input type="checkbox" id="log-short" checked> 30초 미만 판 빼기</label>
+    </div>
+    <div id="log-body" class="small quiet">불러오는 중…</div>
+  </section>
 </main>
 
 <div id="bar" class="bar hidden">
@@ -101,6 +131,7 @@
   import { TOWER_TUNING, BRIDGE_DEFAULTS, cleanTowerTuning, walkSpeed } from './js/bridge/rules.js';
   import { tuningId, fieldDefault, receiveServerTuning } from './js/tuning.js';
   import { relayUrlFor } from './js/raid/session.js';
+  import * as stats from './js/session-stats.js';
 
   const KEY_STORE = 'pedalblocks.adminKey';
   const STATUS_SECONDS = 5;
@@ -150,6 +181,7 @@
       let data;
       try { data = JSON.parse(event.data); } catch { return; }
       if (data.t === 'admin') onAdmin(data);
+      else if (data.t === 'sessions') onSessions(data);
       else if (data.t === 'tuning' && state.authed) takeSaved(data.values, state.savedAt);
     };
     socket.onclose = () => {
@@ -183,7 +215,11 @@
     state.status = data.status;
     takeSaved(data.values || {}, data.savedAt);
     if (data.op === 'set') setBarMessage('저장했어요. 다음 판부터 모든 기기에 적용돼요.', true);
-    if (first) render();
+    if (first) {
+      render();
+      $('log-card').classList.remove('hidden');
+      ask('sessions');
+    }
     if (first && suggestion) {
       state.draft = { ...state.draft, tower: cleanTowerTuning(suggestion) };
       suggestion = null;
@@ -369,6 +405,144 @@
   }
 
   const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  // ---------- 플레이 기록 (js/session-log.js 가 올리고, js/session-stats.js 가 셈한다) ----------
+  const log = { records: [], total: 0, bytes: 0 };
+
+  function onSessions(data) {
+    log.records = Array.isArray(data.records) ? data.records : [];
+    log.total = data.total || 0;
+    log.bytes = data.bytes || 0;
+    renderLog();
+  }
+
+  $('log-refresh').onclick = () => { $('log-body').textContent = '불러오는 중…'; ask('sessions'); };
+  $('log-download').onclick = () => {
+    const blob = new Blob([JSON.stringify(log.records, null, 1)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `play-records-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  $('log-archive').onclick = () => {
+    if (confirm('지금까지의 기록을 보관 파일로 옮기고 새로 시작할까요?\n(중계 PC 의 .relay 폴더에 sessions-날짜.jsonl 로 남아요)')) ask('sessions-archive');
+  };
+  for (const id of ['log-days', 'log-sensor', 'log-tuning', 'log-short']) $(id).onchange = () => renderLog();
+
+  const dash = '—';
+  const num = (value, digits = 1) => (value == null || !Number.isFinite(value) ? dash : value.toFixed(digits));
+  const pct = (value) => (value == null || !Number.isFinite(value) ? dash : `${Math.round(value * 100)}%`);
+  const time = (seconds) => (seconds == null ? dash : `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`);
+  const day = (ms) => new Date(ms).toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' });
+  // 평소와 견준 바뀜 (%): 좋은 쪽이 초록 (higherIsBetter)
+  const delta = (value, base, higherIsBetter = true) => {
+    if (value == null || !base) return '';
+    const change = value / base - 1;
+    const good = (change >= 0) === higherIsBetter;
+    return ` <span class="${Math.abs(change) < 0.05 ? 'quiet' : good ? 'up' : 'down'}">${change >= 0 ? '+' : '−'}${Math.abs(Math.round(change * 100))}%</span>`;
+  };
+
+  function table(head, rows, baseFirst = false) {
+    return `<div class="scroll"><table class="stats"><tr>${head.map((cell) => `<th>${cell}</th>`).join('')}</tr>`
+      + rows.map((row, index) => `<tr${baseFirst && index === 0 ? ' class="base"' : ''}>${row.map((cell) => `<td>${cell}</td>`).join('')}</tr>`).join('')
+      + '</table></div>';
+  }
+  const notes = (list) => `<ul class="notes">${list.map((item) => `<li>${item}</li>`).join('')}</ul>`;
+
+  function renderLog() {
+    const body = $('log-body');
+    if (!log.records.length) {
+      body.innerHTML = '아직 기록이 없어요. 판이 끝나면 기기가 보내요.';
+      return;
+    }
+    const filter = {
+      days: Number($('log-days').value),
+      sensorOnly: $('log-sensor').checked,
+      minSeconds: $('log-short').checked ? 30 : 0,
+      towerTuning: $('log-tuning').checked ? (state.saved.tower || {}) : null,
+    };
+    const { games, balance } = stats.prepare(log.records, filter);
+    const all = stats.overview(log.records, games);
+    let html = '';
+    html += `<p>판 <b>${all.shown}</b>개 (모두 ${log.total}개, ${(log.bytes / 1024).toFixed(0)} KB${log.total > log.records.length ? `, 최근 ${log.records.length}개만 받음` : ''})`
+      + ` · 기기 ${all.devices}대${all.from ? ` · ${day(all.from)}–${day(all.to)}` : ''}</p>`;
+    html += notes([
+      `탑 ${all.tower} · 레이드 ${all.raid} · 레이스 ${all.race}`,
+      `페달: 평균 목표의 ${pct(all.pedal)}, 센서로 한 판 ${pct(all.sensorShare)}`,
+      `재미 (1–3): ${num(all.rating)}`,
+    ]);
+
+    const towers = stats.towerTable(games);
+    if (towers.length) {
+      html += '<h3>마법사의 탑 · 탑마다</h3>';
+      html += table(['탑', '인원', '판', '성공', '별', '시간', '높이', '줄/분', '계단/분', '보드 채움', '물과 가장 가까이', '물에 닿음', '구역 비움/10분', '재미'],
+        towers.map((row) => [row.tower, row.group, row.games, pct(row.arrived), num(row.stars), time(row.seconds), num(row.height, 0),
+          num(row.linesPerMin), num(row.stepsPerMin), pct(row.fill), `${num(row.minLead)}계단`, `${num(row.rings)}번`, num(row.wipesPer10), num(row.rating)]));
+      html += notes(['방 판은 방장 기기의 기록 하나로 셉니다.', '보드 채움 = 보이는 18줄 중 찬 칸 (5초마다 잰 평균).', '물과 가장 가까이 = 판 중 물과 가장 가까웠던 계단 수 (0 이면 발밑까지 왔다).']);
+
+      const seats = stats.seatTable(games);
+      html += '<h3>자리마다</h3>';
+      html += table(['누구', '자리', '블록/분', '칸/분', '줄/분', '줄 몫', '구역 비움/10분', '겹쳐 버린 칸', '받은 위험/10분'],
+        seats.map((row) => [row.who, row.seats, num(row.piecesPerMin), num(row.cellsPerMin, 0), num(row.linesPerMin, 2), num(row.lineShare, 2),
+          num(row.wipesPer10), pct(row.droppedShare), num(row.hazardsPer10)]));
+      html += notes(['줄/분 = 자기 블록으로 마지막 칸을 채워 지운 줄.', '줄 몫 = 팀 줄을 인원으로 나눈 몫과 견줌 (1 = 평균).']);
+
+      const impact = stats.hazardImpact(games);
+      if (impact.kinds.length) {
+        const base = impact.clean;
+        html += '<h3>위험 요소의 영향</h3>';
+        html += table(['', '횟수', '걸린 사람 블록/분', '팀 줄/분', '구멍 변화/분', '잰 시간'],
+          [['평소 (위험 없음)', dash, num(base.piecesPerMin), num(base.linesPerMin), num(base.holesPerMin), time(base.seconds)]]
+            .concat(impact.kinds.map((row) => [row.name, row.events,
+              num(row.piecesPerMin) + delta(row.piecesPerMin, base.piecesPerMin),
+              num(row.linesPerMin) + delta(row.linesPerMin, base.linesPerMin),
+              num(row.holesPerMin), time(row.seconds)])), true);
+        html += notes(['위험 구간 = 알림부터 끝난 뒤 6초까지 (5초 단위). 바위는 모두에게 걸린 것으로 셉니다.',
+          '사람 자리만 셉니다. 여러 판을 합쳐서 대충이에요: 위험은 판 후반에 많아 보드가 높을 때와 섞여요.',
+          '잰 시간이 짧으면 (몇 분 이하) 믿기 어려워요.']);
+      }
+
+      const minutes = stats.endlessMinutes(games);
+      if (minutes.length) {
+        html += '<h3>끝없는 탑 · 분마다</h3>';
+        html += table(['분', '남은 판', '줄/분', '보드 채움', '구멍', '물까지'],
+          minutes.map((row) => [`${row.minute}–${row.minute + 1}`, row.games, num(row.linesPerMin), pct(row.fill), num(row.holes), `${num(row.lead)}계단`]));
+      }
+    }
+
+    const raids = stats.raidTable(games);
+    if (raids.length) {
+      html += '<h3>보스 레이드 · 난이도마다</h3>';
+      html += table(['난이도', '판', '토벌', '남은 체력', '인원', '피해/분', '줄/분', '쓰러짐', '재미'],
+        raids.map((row) => [row.difficulty || dash, row.games, pct(row.won), row.hpLeft == null ? dash : `${Math.round(row.hpLeft)}%`, num(row.teamSize),
+          num(row.damagePerMin, 0), num(row.linesPerMin), num(row.downs), num(row.rating)]));
+      html += notes(['기기마다 한 줄씩 셉니다 (한 판에 여러 명이면 여러 번).']);
+    }
+
+    const races = stats.raceTable(games);
+    if (races.length) {
+      html += '<h3>레이스 · 학년마다</h3>';
+      html += table(['학년', '판', '거리', '예상 대비', '순위', '줄/분', '크래시', '재미'],
+        races.map((row) => [row.grade, row.games, `${num(row.distance, 0)} m`, pct(row.vsExpected), num(row.place), num(row.linesPerMin), num(row.crashes), num(row.rating)]));
+    }
+
+    const runs = stats.balanceRuns(balance, state.saved.tower || {});
+    if (runs.runs) {
+      html += '<h3>밸런스 측정 (모든 기기)</h3>';
+      const kinds = Object.entries(runs.hazards);
+      html += notes([`기본 측정 ${runs.paceRuns}번: 평균 빠르기 ${num(runs.pace, 3)} 계단/초`,
+        `위험 요소 측정 ${runs.hazardRuns}번 (지금 저장된 위험 값으로 한 것)`]);
+      if (kinds.length) {
+        const names = { fog: '안개', weird: '괴상한 조각', rock: '바위' };
+        html += table(['위험', '개수', '손해 (초)', '구멍', '판정'],
+          kinds.map(([kind, row]) => [names[kind] || kind, row.count, `${num(row.lost.mean)} ± ${num(row.lost.error)}`, num(row.holes.mean),
+            row.sure ? (row.lost.mean > 0 ? '효과 있음' : '오히려 빨라짐') : '아직 구별 안 됨']));
+      }
+    }
+    body.className = '';
+    body.innerHTML = html;
+  }
 
   // 탑: 물 값을 읽기 쉽게 (분에 몇 계단, 처음 물까지 몇 초)
   function towerSummary(values) {

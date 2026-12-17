@@ -6,6 +6,22 @@
 import { BRIDGE, BOARD_ROWS, emptyGrid, emptyRow, shiftAfterClear, gapsAllowed, rowClears, zoneOf, hazardPlan, endlessHazardPlan, trainSpeed, ROCK, rockCluster, rockFits, settleFloating } from './rules.js';
 import { WEIRD_TYPES } from '../engine.js';
 
+const LOG_EVERY = 5;    // 판 기록의 시간 흐름: 몇 초마다
+const LOG_FRAMES = 240; // 20분까지
+
+// 보드에 찬 칸과 구멍 (위가 막힌 빈칸)
+function boardFill(grid) {
+  let filled = 0;
+  let holes = 0;
+  for (let x = 0; x < grid[0].length; x++) {
+    let covered = false;
+    for (const row of grid) {
+      if (row[x]) { filled++; covered = true; } else if (covered) holes++;
+    }
+  }
+  return { filled, holes };
+}
+
 export class BridgeReferee {
   // send(to, message): to = 사람 id 또는 '*'
   // hazards: 위험 요소를 내보내는가. random: 위험 고르기용 (0~1). level: 노선 (js/bridge/levels.js), 없으면 끝없이
@@ -42,6 +58,15 @@ export class BridgeReferee {
     this.bridgeTimer = 0;
     this.seen = {};         // 사람마다 최근에 놓은 블록 번호들 (다시 보낸 블록을 두 번 놓지 않는다)
     this.endMessage = null; // 판이 끝났으면 그 소식 (다시 맞추기를 부탁한 사람에게 다시 보낸다)
+    // 판 기록 (밸런스 조정용, js/session-log.js). 끝 소식에는 싣지 않는다: 심판 기기(혼자·방장)만 올린다
+    this.log = {
+      players: this.players.map(() => ({ cells: 0, dropped: 0, wipes: 0, hazards: 0 })),
+      frames: [],    // LOG_EVERY 초마다 [초, 팀 줄, 높이, 물, 보드에 찬 칸, 구멍, 사람마다 놓은 블록 수…]
+      hazards: [],   // [초, 종류, 걸린 사람 번호들] (바위는 빈 목록)
+      minLead: BRIDGE.START_PLANKS, // 물과 가장 가까웠던 거리 (계단)
+      rings: 0,      // 물이 발밑에 닿은 횟수 (버티기 시작)
+      frameAt: 0,
+    };
   }
 
   // 탑의 계단을 꼭대기까지 다 쌓았다
@@ -90,6 +115,11 @@ export class BridgeReferee {
     const kept = placed.filter(free);
     const dropped = placed.filter((cell) => !free(cell));
     if (dropped.length) this.stats.merged++;
+    const mine = this.log.players[this.players.indexOf(from)];
+    if (mine) {
+      mine.cells += kept.length;
+      mine.dropped += dropped.length;
+    }
     // 보드 칸에는 블록 종류 대신 놓은 사람 번호('0'~'5')를 적는다: 블록 색은 사람마다 하나
     const owner = String(Math.max(0, this.players.indexOf(from)));
     for (const [x, y] of kept) this.grid[y][x] = owner;
@@ -119,6 +149,7 @@ export class BridgeReferee {
     const zone = zoneOf(index, this.players.length, this.width);
     for (const row of this.grid) row.fill(null, zone.start, zone.end);
     this.stats.wipes++;
+    if (this.log.players[index]) this.log.players[index].wipes++;
     this.op({ kind: 'wipe', zone: index, start: zone.start, end: zone.end });
     this.lastWipe[index] = this.version;
     // 옆 구역에서 비운 구역에 기대 있던 블록이 공중에 떴으면 떨어뜨린다. 떨어져서 꽉 찬 줄은 지운다
@@ -160,7 +191,9 @@ export class BridgeReferee {
     if (this.status !== 'running') return;
     this.t += deltaSeconds;
     this.water = Math.min(this.planks, this.water + this.speed * deltaSeconds);
+    if (this.waterOn) this.log.minLead = Math.min(this.log.minLead, this.planks - this.water);
     if (this.water >= this.planks) {
+      if (this.edge === 0) this.log.rings++;
       this.edge += deltaSeconds;
       if (this.edge >= BRIDGE.EDGE_GRACE) {
         this.status = 'lost';
@@ -178,6 +211,30 @@ export class BridgeReferee {
       this.sendHazard();
     }
     this.tickRocks(deltaSeconds);
+    if (this.t >= this.log.frameAt && this.log.frames.length < LOG_FRAMES) this.logFrame();
+  }
+
+  logFrame() {
+    this.log.frameAt += LOG_EVERY;
+    const { filled, holes } = boardFill(this.grid);
+    this.log.frames.push([Math.round(this.t), this.stats.lines, this.planks, Math.round(this.water * 10) / 10, filled, holes,
+      ...this.players.map((id) => this.stats.pieces[id] || 0)]);
+  }
+
+  // 판 기록: 사람마다, 시간 흐름, 위험 요소 (밸런스 조정용)
+  telemetry() {
+    const log = this.log;
+    return {
+      players: this.players.map((id, index) => ({ pieces: this.stats.pieces[id] || 0, lines: this.stats.lineClears[id] || 0, ...log.players[index] })),
+      frames: log.frames,
+      frameSeconds: LOG_EVERY,
+      hazards: log.hazards,
+      minLead: Math.round(log.minLead * 10) / 10,
+      rings: log.rings,
+      rocks: this.stats.rocks || 0,
+      settled: this.stats.settled || 0,
+      merged: this.stats.merged,
+    };
   }
 
   // 바위: 매달린 시간이 지나면 빠르게 떨어지고, 막히면 그 자리에 박힌다 (겹치는 칸은 버린다: 맨 위에서 막혔을 때)
@@ -225,6 +282,7 @@ export class BridgeReferee {
         seconds: 3 + rocks.length * BRIDGE.ROCK_STAGGER, rocks };
       rocks.forEach((rock, i) => this.rocks.push({ n: hazard.n, i, cells: rock.cells, x: rock.x, y: 0, fall: 0, dropAt: this.t + BRIDGE.ROCK_HANG + rock.delay }));
       this.stats.hazards = (this.stats.hazards || 0) + 1;
+      this.log.hazards.push([Math.round(this.t * 10) / 10, kind, []]);
       this.send('*', hazard);
       return;
     }
@@ -236,6 +294,8 @@ export class BridgeReferee {
       targets.push(left[Math.floor(this.random() * left.length)]);
     }
     this.lastTargets = targets;
+    this.log.hazards.push([Math.round(this.t * 10) / 10, kind, targets.map((id) => this.players.indexOf(id))]);
+    for (const id of targets) if (this.log.players[this.players.indexOf(id)]) this.log.players[this.players.indexOf(id)].hazards++;
     for (const target of targets) {
       const hazard = { t: 'hazard', n: ++this.hazardN, wave, kind, target, warn: BRIDGE.HAZARD_WARN,
         seconds: kind === 'fog' ? plan.fogSeconds : BRIDGE.WEIRD_SHOW_SECONDS };
