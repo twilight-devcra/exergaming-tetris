@@ -59,14 +59,15 @@ The panel at the top left is on by default (switch it off in 설정). It's hidde
 
 A phone's motion sensor stands in for the pedal sensor, for testing pedal ideas without a bike.
 
-- **Pair:** click **휴대폰 연결** in the simulator panel. It shows a 4-digit code and the address `twilight-devcra.github.io/exergaming-tetris/phone.html`. Open that on the phone, enter the code and tap 연결 (with no code, the page only tests the sensor).
+- **Pair:** click **휴대폰 연결** in the simulator panel. It shows a 4-digit code and the phone page's address (`phone.html` next to the game). Open that on the phone, enter the code and tap 연결 (with no code, the page only tests the sensor). The address links to the page with the code filled in.
+- **Locally:** with the game at `http://localhost:5173`, the address uses this PC's WiFi address (`/lan.json` from `server.js`), so the phone and the game meet on the local relay. Android Chrome allows the motion sensor on `http://`; iPhones need HTTPS, so test them on GitHub Pages.
 - **Move:**
   - **On a bike:** the phone on the thigh (pocket or band). One up-and-down of the thigh is one revolution.
   - **Without a bike:** hold the phone and draw small circles, one per revolution.
   - Keep the screen on; the page asks the phone to keep it awake.
 - **Detection** (`js/pedal/motion-cadence.js`): takes the accelerometer axis (with gravity) that swings the most and counts each upward pass through its average. RPM is the median of the last 3 periods, 15–180 RPM. It falls to 0 after 2.5 s (or two periods) without a revolution.
 - **Link** (`js/pedal/phone-link.js`): the PC creates a hidden relay room of kind `phone-pedal` (no `info`, so it's not in room lists). The phone joins it and sends its RPM every 250 ms. The relay needed no changes.
-- **Which relay:** both sides use the public relay, because the phone's motion sensor only works on HTTPS pages. `?relay=` on both pages overrides it. A local `http://` address on the phone has no motion sensor.
+- **Which relay:** the same as the game's (`relayUrlFor`): the public relay on GitHub Pages, otherwise the server the page came from. `?relay=` overrides it on both pages.
 - **In the game:** the phone comes after a real sensor and before auto-pedal and the A/D keys, while it's paired. With no RPM for 1.5 s it reads 0. Game records save the source as `phone`.
 
 ## Menus and settings

@@ -1291,21 +1291,37 @@ const App = {
     else this.phoneHost.start();
   },
 
-  showPhonePedal(state, code) {
+  // 휴대폰이 열 phone.html 주소. localhost 로 열었으면 휴대폰은 이 PC 의 와이파이 주소로 와야 한다 (server.js 의 /lan.json)
+  async phonePageUrl() {
+    const url = new URL('phone.html', location.href);
+    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      try {
+        const lan = await (await fetch('lan.json')).json();
+        if (lan.addresses?.length) url.host = `${lan.addresses[0]}:${lan.port}`;
+      } catch { /* 주소를 모르면 그대로 보인다 */ }
+    }
+    const relay = new URLSearchParams(location.search).get('relay');
+    if (relay) url.searchParams.set('relay', relay);
+    return url;
+  },
+
+  async showPhonePedal(state, code) {
     const info = $('#sim-phone-info');
     $('#sim-phone').textContent = state === 'off' ? '휴대폰 연결' : '휴대폰 끊기';
     info.classList.toggle('hidden', state === 'off');
-    // 휴대폰의 움직임 센서는 HTTPS 에서만 열린다: 이 페이지가 HTTPS 가 아니면 GitHub Pages 의 phone.html 을 쓴다
-    const base = location.protocol === 'https:' ? new URL('phone.html', location.href) : new URL('https://twilight-devcra.github.io/exergaming-tetris/phone.html');
-    const relay = new URLSearchParams(location.search).get('relay');
-    if (relay) base.searchParams.set('relay', relay);
-    const address = `${base.host}${base.pathname}${base.search}`;
+    if (state === 'waiting') {
+      this.phoneUrl ||= await this.phonePageUrl();
+      if (this.phoneHost.state !== 'waiting') return; // 기다리는 사이 바뀌었다
+    }
+    const url = this.phoneUrl;
+    const address = url && `${url.protocol === 'https:' ? '' : 'http://'}${url.host}${url.pathname}${url.search}`;
     if (state === 'connecting') info.textContent = '연결하는 중…';
     else if (state === 'lost') info.textContent = '연결이 끊겼어요. 다시 연결하는 중…';
     else if (state === 'paired') info.textContent = `휴대폰 연결됨 (${code}번)`;
     else if (state === 'waiting') {
       info.innerHTML = '';
-      info.append('휴대폰에서 ', Object.assign(document.createElement('span'), { textContent: address }), ' 를 열고 이 번호를 넣으세요', document.createElement('br'),
+      info.append('휴대폰에서 ', Object.assign(document.createElement('a'), { textContent: address, href: `${url.href.split('#')[0]}#code=${code}`, target: '_blank' }),
+        ' 를 열고 이 번호를 넣으세요', document.createElement('br'),
         Object.assign(document.createElement('strong'), { textContent: code }));
     }
   },

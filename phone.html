@@ -86,11 +86,9 @@
   const params = new URLSearchParams(location.hash.slice(1) || location.search);
   if (params.get('code')) $('code').value = params.get('code').replace(/\D/g, '').slice(0, 4);
 
-  if (!window.isSecureContext) {
-    showUnsupported('이 주소는 HTTPS 가 아니라 움직임 센서를 쓸 수 없습니다. GitHub Pages 주소 (https://…github.io/…/phone.html) 로 여세요.');
-  } else if (typeof DeviceMotionEvent === 'undefined') {
-    showUnsupported('이 기기나 브라우저에는 움직임 센서가 없습니다.');
-  }
+  // 아이폰은 HTTPS 페이지에서만 움직임 센서를 준다. 안드로이드 크롬은 같은 와이파이의 http 주소로도 된다
+  const httpsHint = window.isSecureContext ? '' : ' 아이폰이면 HTTPS 주소 (GitHub Pages) 로 여세요.';
+  if (typeof DeviceMotionEvent === 'undefined') showUnsupported(`이 브라우저에서는 움직임 센서를 쓸 수 없습니다.${httpsHint}`);
 
   function showUnsupported(text) {
     $('unsupported').textContent = text;
@@ -128,7 +126,7 @@
     });
     sensing = true;
     keepAwake();
-    setTimeout(() => { if (!lastMotion) showUnsupported('움직임 센서 값이 오지 않아요. 브라우저 설정에서 움직임 센서를 허락했는지 확인하세요.'); }, 2000);
+    setTimeout(() => { if (!lastMotion) showUnsupported(`움직임 센서 값이 오지 않아요. 브라우저 설정에서 움직임 센서를 허락했는지 확인하세요.${httpsHint}`); }, 2000);
     return true;
   }
 

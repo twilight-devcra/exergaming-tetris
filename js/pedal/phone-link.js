@@ -1,15 +1,16 @@
 // 휴대폰을 페달 대신 쓴다: 게임 PC 와 휴대폰(phone.html)이 중계(relay/relay.js)의 숨은 방 하나로 이야기한다.
 // PC 가 'phone-pedal' 방을 만들어 번호 네 자리를 보이고, 휴대폰이 그 번호로 들어와 RPM 을 PHONE_SEND_MS 마다 보낸다.
 // 중계는 바꾸지 않았다: 방 정보(info)를 보내지 않으니 방 목록에는 보이지 않는다.
-// 휴대폰의 움직임 센서는 HTTPS 페이지에서만 열리므로, 둘 다 기본으로 공용 중계를 쓴다 (주소창 ?relay= 로 바꾼다).
-import { PUBLIC_RELAY } from '../raid/session.js';
+// 중계는 게임과 같다 (relayUrlFor): GitHub Pages 면 공용 중계, node server.js 면 그 서버 (같은 와이파이의 휴대폰은 http://PC주소:포트 로 연다).
+// 아이폰은 HTTPS 페이지에서만 움직임 센서를 쓸 수 있어 GitHub Pages 로 연다. 안드로이드 크롬은 http 로도 된다.
+import { relayUrlFor } from '../raid/session.js';
 
 export const PHONE_KIND = 'phone-pedal';
 export const PHONE_SEND_MS = 250;
 const RETRY_MS = 2000;
 
 export function phoneRelayUrl() {
-  return new URLSearchParams(globalThis.location?.search || '').get('relay') || PUBLIC_RELAY;
+  return relayUrlFor('');
 }
 
 const newMemberId = (prefix) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;

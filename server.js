@@ -19,6 +19,11 @@ function lanAddresses() {
 
 const server = http.createServer((request, response) => {
   const url = decodeURIComponent(request.url.split('?')[0]);
+  // 휴대폰 페달 (phone.html): localhost 로 연 게임이 휴대폰에 보여 줄 이 PC 의 와이파이 주소
+  if (url === '/lan.json') {
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    return response.end(JSON.stringify({ addresses: lanAddresses(), port: Number(port) }));
+  }
   // GitHub Pages 처럼 폴더 주소(/, /app/)는 그 안의 index.html 을 연다
   const file = path.join(__dirname, url.endsWith('/') ? url + 'index.html' : url);
   if (!file.startsWith(__dirname)) return response.writeHead(403).end();
