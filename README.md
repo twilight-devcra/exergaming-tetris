@@ -1,20 +1,27 @@
 # 페달 블록 (working title)
 
-A falling-block puzzle played on a stationary bike. It has two modes: **레이스**, a solo distance race, and **레이드**, a co-op boss raid in space. A third, **마법사의 탑** (formerly 다리, then 기차), is a prototype of co-op on one shared board. Earlier variants (V1–V5 and the other raid screens) were removed; they are in git history. The UI is in Korean.
+A falling-block puzzle played on a stationary bike. The UI is in Korean.
 
-**For now the grade / class / number screen is skipped** (`SKIP_LOGIN` in `js/main.js`): every game is recorded as 초5 1반 1번 (so the target cadence is the 5–6th-grade one, 60 RPM by default), and rooms and the result screen show this device's name instead, `플레이어 NN`, picked once per browser tab (it survives a reload; separate windows on one PC get different names). 다음 사람 is hidden. Set `SKIP_LOGIN = false` to bring the screen back.
+| Mode | What it is | Code |
+| --- | --- | --- |
+| **레이스** | Solo 3-minute distance race against skill-matched riders | `js/variants/v3r-race.js` |
+| **레이드** | Co-op boss raid in space, one tablet each | `js/variants/v6-raid.js`, `js/raid/` |
+| **마법사의 탑** | Co-op on one shared board (prototype) | `js/bridge/` |
 
-## Run
+Older variants (V1–V5, other raid screens) are in git history.
 
-Play online: https://twilight-devcra.github.io/exergaming-tetris/ (redeployed automatically on every push to `main` by `.github/workflows/pages.yml`).
+## Quick start
 
-No build step and no dependencies.
-
-```bash
-node server.js   # http://localhost:5173
-```
-
-Open the page in Chrome or Edge. Web Bluetooth for the pedal only works on `localhost` or HTTPS.
+- **Online:** https://twilight-devcra.github.io/exergaming-tetris/. Every push to `main` redeploys it (`.github/workflows/pages.yml`).
+- **Locally:** no build step, no dependencies.
+  ```bash
+  node server.js   # http://localhost:5173 (game, relay and admin page)
+  ```
+- **Browser:** Chrome or Edge. The pedal (Web Bluetooth) needs `localhost` or HTTPS.
+- **Login is skipped for now** (`SKIP_LOGIN` in `js/main.js`):
+  - Every game is recorded as 초5 1반 1번, so the target cadence is the 5–6th-grade one (60 RPM by default).
+  - Rooms and results show a device name, `플레이어 NN`, one per browser tab (it survives a reload).
+  - 다음 사람 is hidden. Set `SKIP_LOGIN = false` to bring the screen back.
 
 ## Controls
 
@@ -27,123 +34,384 @@ Open the page in Chrome or Edge. Web Bluetooth for the pedal only works on `loca
 | Hold | C or Shift | X |
 | Pause | Esc | Start |
 
-**Phones and tablets.** On a touch screen, small round buttons float over the game during play (countdown and playing), half-transparent so the board shows through: ◀ ▶ bottom left (hold to repeat), **밟기** and one ⟳ bottom right (each 밟기 tap is half a pedal revolution, like A / D, and switches auto-pedal off), ⤓ above ⟳ except in 마법사의 탑 (no drop there), and a **페달 자동** pill top left that cycles auto-pedal through off / 70% / 100% / 130% of the rider's target. That is all: no pause, no counter-clockwise rotation, no soft drop or hold on touch (keyboard and gamepad keep them). Buttons are `--tp` in `css/style.css` (50–68 px) and keep clear of notches. Phones are played in landscape: held upright (short side under 600 px), the game shows 휴대폰을 가로로 돌려 주세요 and waits; a solo game stands still, a networked one keeps its connection running. The buttons have a white rim inside a dark rim, a dark see-through fill and shadowed white symbols, so they read on light and dark themes alike. On a touch device every tap outside fullscreen asks for fullscreen (browsers allow it only on a tap), so leaving it lasts until the next tap; Android also locks landscape then. iPhone Safari doesn't let pages go fullscreen: added to the home screen, the game opens without browser bars in landscape (`manifest.webmanifest`, `apple-mobile-web-app-capable`). The game canvas is `100dvh` tall, so a phone's address bar doesn't push the bottom off screen. The PC simulator panel is hidden on touch devices. 설정 → 페달 → 화면 터치 버튼 chooses 터치 화면이면 (default: shown when the main pointer is a finger, or with `?touch` in the address), 항상 or 끔.
+### Phones and tablets
 
-## Simulating the pedal on a PC
+- **Touch buttons**, half-transparent over the game during countdown and play:
+  - ◀ ▶ bottom left (hold to repeat).
+  - **밟기** and ⟳ bottom right. Each 밟기 tap is half a pedal revolution and turns auto-pedal off.
+  - ⤓ above ⟳ (not in 마법사의 탑, which has no drop).
+  - **페달 자동** pill top left: auto-pedal off / 70% / 100% / 130% of target.
+- **Not on touch:** pause, counter-clockwise rotation, soft drop, hold.
+- **Shown when:** 설정 → 페달 → 화면 터치 버튼: 터치 화면이면 (default: the main pointer is a finger, or `?touch` in the address), 항상, 끔.
+- **Landscape only.** Held upright (short side under 600 px), the game shows 휴대폰을 가로로 돌려 주세요 and waits. A networked game keeps its connection running.
+- **Fullscreen:** any tap outside fullscreen asks for it, and Android also locks landscape. On iPhone, add the page to the home screen (`manifest.webmanifest`).
+- **Sizing:** buttons are `--tp` in `css/style.css` (50–68 px) and avoid notches. The canvas is `100dvh`, so the address bar doesn't cut off the bottom.
 
-The simulator panel (top left) is on by default. You can switch it off in 설정 (Settings).
+### Pedal simulator (PC)
 
-- **A / D pressed alternately:** each press counts as half a revolution, like the prototype.
-- **Auto-pedal:** keeps a steady cadence so both hands stay free. Use the panel's buttons (off / 70% / 100% / 130% of the rider's target), **P** to cycle, **[ ]** for ±5 RPM, or the slider.
-- A connected sensor always takes priority over the simulator.
+The panel at the top left is on by default (switch it off in 설정). It's hidden on touch devices.
 
-## Modes
+- **A / D alternately:** each press is half a revolution.
+- **Auto-pedal:** off / 70% / 100% / 130% of target with the buttons, **P** to cycle, **[ ]** for ±5 RPM, or the slider.
+- A connected sensor always wins over the simulator.
 
-The screen theme is also chosen in 설정 → 게임 방식 → 화면 테마: **기본** (the dark e-sports HUD), **클린 프로** (light menus, one red accent, no glow) or **블록 장난감** (thick outlines, pressable buttons, outlined text; meant for the co-op modes). Menus are themed in `css/themes.css` via `<html data-theme>`; the canvas follows `setCanvasTheme` in `js/draw.js`. Each theme has two canvas palettes: a light one that matches its menus (레이스 and 마법사의 탑, including the tower), and a dark one for modes whose scenery is dark (레이드 keeps its space scene, so it sets `darkScene`). The 기본 theme's palettes are the original colors. Only 기본 glows: in 클린 프로 and 블록 장난감 the falling piece and the race's 나 dot and tag have no glow (`LOOK.glow`); the raid's attack effects glow in every theme because they belong to the space scene. 블록 장난감 draws every card with a navy outline, so the race intro marks the rivals and 나 with a colored inner ring instead, and its race road is dark slate so it shows against the white board frame.
+## Menus and settings
 
-**Choosing a mode.** 시작 always opens the room screen (방 고르기). **방 만들기** asks for the mode (보스 레이드 or 마법사의 탑) and makes a room; joining a room takes that room's mode; **혼자 하기** (no connection) offers 레이스, 레이드 연습 and 탑 연습. After a game played alone, the result screen's **방 고르기** goes back to the room screen. The last mode played is kept in the settings as `variantId`, and an old address with `?mode=` still sets it. 설정 has four tabs (게임 방식, 페달, 레이드, 기록), and every number has a slider next to its input box. Each is one file in `js/variants/`, with its tuning constants at the bottom.
+- **시작** opens the room screen (방 고르기):
+  - **방 만들기:** pick 보스 레이드 or 마법사의 탑, get a room.
+  - **열린 방 / 방 번호로 들어가기:** join a room; you get its mode.
+  - **혼자 하기:** 레이스, 레이드 연습, 탑 연습 (no connection).
+- **After a solo game,** 방 고르기 on the result screen goes back to the room screen.
+- **Last mode** is saved as `variantId`. An old `?mode=` address still sets it.
+- **설정** has four tabs (게임 방식, 페달, 레이드, 기록). Every number has a slider.
+- **Shared pedal settings** (target RPM per grade band, revolutions per piece, auto-pause) are in 설정 → 페달, with defaults in `js/storage.js`.
 
-Both modes run on the same piece-supply rules: pedaling builds the next piece (`v3-supply.js`, at most 3 ready), and pieces travel to the drop point along an overhead strip that moves faster the harder you pedal (`v3c-conveyor.js`). A piece enters only once it arrives. These two files are base classes now, not modes of their own.
+### Themes
 
-Settings shared by both modes (target RPM per grade band, revolutions per piece, auto-pause) live in 설정 → 페달 and default to `js/storage.js`. There is no level: fall speed stays at level 1 and line points are never multiplied.
+설정 → 게임 방식 → 화면 테마. Menus are styled in `css/themes.css` (`<html data-theme>`), the canvas by `setCanvasTheme` in `js/draw.js`.
 
-### 레이스 (race), `v3r-race.js`
+| Theme | Look |
+| --- | --- |
+| **기본** | Dark e-sports HUD, the only one with glow |
+| **클린 프로** | Light menus, one red accent, no glow |
+| **블록 장난감** | Thick navy outlines, pressable buttons, outlined text (for the co-op modes) |
 
-A 3-minute distance race against skill-matched opponents. Pedaling moves you forward (5 m per revolution, counted up to 130% of the target RPM). There is no level: fall speed stays at level 1 and line points are never multiplied, for every grade, because the course sets the difficulty. Line clears add boost distance equal to the clear's points × 0.14 m, bonuses included (single 14 m, double 42 m, triple 70 m, quad 112 m, back-to-back quad 168 m, T-spin double 168 m, +7 m per combo step; a T-spin that clears no lines gives a small boost too). This is tuned so that a rider at target cadence making a quad every 12–15 s (which chains back-to-back) gets about 30% of their distance from pedaling. A crash breaks the combo and the back-to-back chain. A boost is spent as a short, strong spurt that starts at full speed and slows evenly to zero: 1 s + 1 s per 60 m, never longer than 3 s. Topping out is a crash: the bottom 10 rows are cleared and you stop for 3 s. Junk rows are the course's hazard: each course sets the junk interval and rows per segment, and everyone races the same course and piece order all week. **Opponents are 9 riders matched to your skill.** Each slot has a goal distance; another student's best run on this week's course in your grade fills the slot if it finishes within 1.5% (of your expected distance) of the goal, otherwise a simulated player with a nickname and a class in your grade fills it (drawn fresh each race). There are few real records yet, so for now the field is mostly simulated. Your skill is the weighted average of your last 5 finished races (a first race uses pedaling at target plus a back-to-back quad every 13.5 s, about 3,080 m at 60 RPM), and the field is built so that matching it finishes 2nd of 10 (top 20%): one rider 7% ahead (the 앞 라이벌), one 3% behind (the 뒤 라이벌), the rest 6–25% behind. Simulated runs have their own cadence, early or late form, quad boosts and the odd crash, so places change during the race. Before the countdown a starting-grid intro shows every rider's slot and average and introduces the two rivals (6 s; Enter or a tap skips it); after a full race a 완주! splash reveals the final standings from last to first, then the result screen (15 s, or Enter). The field rides a rectangular 800 m loop drawn around the board: every rider is a dot, the rivals in color and the 6 riders nearest your distance in grey. Your dot carries a 나 tag (크래시 while stopped), and the rider directly ahead of you carries a tag with the gap in metres, in their color; the tags sit on the road itself because there is no free space around it. A standings list shows the order and laps. Your place is shown large and pops (lime up, red down) when it changes; passing or being passed by a rival shows a big notice at the top of the left feed and rings your dot; each lap gets a notice with the lap time, a road flash and a light that runs once around the loop. Boost shows as `>>>` chevrons behind your dot. Nothing is drawn over the board during play: line-clear callouts also appear in the left feed
+- Each theme has a light canvas palette (레이스, 마법사의 탑) and a dark one for dark scenery (레이드 sets `darkScene`).
+- Glow is `LOOK.glow`. Raid attack effects glow in every theme.
+- 블록 장난감: the race intro marks rivals and 나 with a colored inner ring, and the race road is dark slate.
 
-### 레이드 (co-op boss raid in space), `v6-raid.js`
+## Shared rules
 
-Several riders, each on their own tablet, fight one mothership together. Only line clears deal damage. Pedaling builds the pieces, powers the phase-2 charge-up and speeds up revives. The boss attacks with junk rows. The id stays `v6e` so earlier records still match.
+- **Pedaling builds pieces.** Up to 3 are ready (`js/variants/v3-supply.js`).
+- **Conveyor.** Pieces travel to the drop point along an overhead strip that runs faster the harder you pedal, and enter only on arrival (`v3c-conveyor.js`). Both files are base classes for the modes.
+- **No level.** Fall speed stays at level 1 and line points are never multiplied.
+- **Spawn rows are drawn.** Pieces appear in the two hidden rows above the 20-row field. Every mode draws them as a darker band on top of the board, so a new piece is visible at once. Only the drawing changes.
+- **Scoring** (`js/engine.js`, the guideline):
+  - Lines 100 / 300 / 500 / 800.
+  - T-spins 400 / 800 / 1200 / 1600 for 0–3 lines (3-corner rule, last move a rotation); minis 100 / 200 / 400.
+  - Back-to-back ×1.5 when quads or line-clearing T-spins follow each other.
+  - Combo +50 × count for each consecutive clearing piece.
+  - Seeded RNG, so a game can be replayed.
 
-One tablet creates a room and gets a 4-digit code. The others tap the room under **열린 방**, or unfold **방 번호로 들어가기** and type the code (the only way into a raid already under way, since running rooms aren't listed; the relay's `lookup` tells the tablet the room's mode first). The list shows every mode's rooms that are waiting rather than playing, with the host's name, the mode, the number of people, the difficulty (or tower) and the code. It asks the relay every 2 s while the room screen shows it (`js/room-list.js`); the host's tablet tells the relay what to show and drops the room from the list when the raid or climb starts. **One person, one room:** 방 나가기 tells the relay, which removes the member at once (handing the host role on at once if they were host); making or joining another room on the same connection leaves the old one; and a tablet that vanishes without saying so (reload, closed window) is removed 30 s later if anyone else in the room is still connected. The host drops departed people from the waiting room, but keeps them on the result screen and, during a raid, as disconnected riders. Whoever made the room is the **host**: their tablet runs the boss. Each tablet plays its own board and sends its damage to the host, and the host sends boss state back. The host can add **simulated teammates** to fill out a small group. They really play: the host's tablet runs a board for each (`js/raid/bot-player.js`) with the same placement bot the tests use. They take the jam, bombs and meteors too, and prefer placements that clear a bomb's row. Each placement is scored on the board it leaves: lines cleared +0.76, total column height −0.51, holes −0.36, bumpiness (height differences between neighbouring columns) −0.18, bomb cells cleared +1.2. An earlier scoring that feared holes and ignored bumpiness built tall narrow towers instead of clearing lines. Their pedaling rises and falls and builds their pieces (0.4 a second at target, slower than a rider). They think about 0.7 s per piece, and now and then (15%) they pick a worse spot. Junk rows land on their boards, help removes them, and they go down when they top out. A bot deals about 2,700 damage in 3 minutes at difficulty 3 (about 2,000 at 8), a little under one rider's share of the boss, so a team of bots alone usually loses (0 of 6 test raids with four bots at either level). Each board travels in the boss state as 200 characters, so a new host continues the bots' boards after a takeover. **레이드 연습** (under 혼자 하기) plays the raid on one tablet with no connection (and simulated teammates if wanted).
+## 레이스 (race)
 
-**Damage.** A line clear deals its points as damage, bonuses included (a single is 100, a quad 800). Pedaling deals none: a constant stream of damage made single clears feel small. Each clear carries the raid time it happened, so the host applies the stun or shield multiplier that was in effect then, even if the clear reaches it late. Boss HP is 3,240 for each rider (about 18 points a second over 3 minutes, still to be tuned with real riders), and grows if someone joins in phase 1. If a rider's tablet goes silent for 6 s (dropped connection, or they quit), their remaining share comes off the boss, so the rest of the team doesn't carry it. It goes back on if they return.
+A 3-minute distance race against 9 skill-matched riders. `js/variants/v3r-race.js`.
 
-**Difficulty 1–15.** The host picks it in the lobby with − / +, and every tablet sees it there. The value in 설정 → 레이드 → 난이도 is the starting level for new rooms, and the host's last pick is remembered. Level 3 is the defaults below. Boss HP is the same at every level: difficulty makes that damage harder to reach rather than raising it.
-- **Lower levels:** level 1 is junk rows only, level 2 adds meteors, and level 3 adds the jam and bombs.
-- **Higher levels:** attacks come more often and hit harder: more rows, more meteors that fall faster, more bombs on shorter fuses, longer jams, a shorter warning, an earlier enrage, a stricter charge-up, a shorter stun, a tighter shield and longer rests after going down.
-- **Steps:** the big step-ups are staggered so no two land on the same level.
-- **Formula:** `difficultyTuning` in `js/raid/boss.js`.
-- **Measured with bots:** a team of bots deals about 104% of the needed damage at level 1, about 80% at levels 2–3, about 70% at 5–7, about 60% at 9, about 45% at 11, and 33–38% at 13–15. The noise is about ±1.5 points between seed sets, so neighbouring levels can swap.
-- **Records:** each raid saves its level in the `difficulty` column.
+### Distance
 
-**Boss.** These are the defaults (level 3). 설정 → 레이드 changes them, one sub-menu per group (체력과 시간, 공격, 2단계 충전 공격, 3단계 보호막, 쓰러짐과 시뮬레이션 팀원): HP per rider, time limit, phase thresholds, attack timing and rows, charge-up, stun, shield, rest time after going down, bot strength. Each field shows the chosen level's value. Values you change sit on top of the level and turn yellow, a sub-menu with changes gets a dot, and one button clears them. The host's values apply. They're fixed when the raid starts and travel in the boss state, so every tablet and any new host use the same numbers. The list and limits are `RAID_TUNING` in `js/raid/boss.js`.
-- **Attacks:** there's an attack every 18/14/10 s by phase, and every 8 s once it **enrages** at 2:30. Each has a 3-second warning: the main gun glows, and icons beside it show what's coming. The boss rotates through five kinds by phase: phase 1 is junk / meteors / targeted; phase 2 adds the jam; phase 3 adds bombs. The rules for the three new kinds are in `js/raid/hazards.js`, shared by tablets and bots. Each can be switched off in settings, which turns its turn into junk rows.
-  - **Junk rows** for everyone (1 row; 2 in phase 3).
-  - **Targeted:** 3 rows to one rider, the one with the lowest stack, who has the most room.
-  - **Supply jam (고장):** an electric bolt hits each rider's portal. No new piece comes in until you pedal 5 revolutions; the portal shows a blue repair ring and sparks. It clears itself after 12 s anyway.
-  - **Bomb tiles (폭탄):** 2 blocks near the top of your stack turn into red bomb tiles with a 20-second fuse ring. Clearing a bomb's row defuses it: 300 bonus damage, and that shot fires one tier bigger. A bomb that runs out turns grey and pushes up 1 junk row.
-  - **Meteor shower (운석):** 3 meteors aim at your tallest columns, never at wells or low spots, and fall over 3 s. Their columns are marked in red down to where they'll stop. Each line you clear while they fall shoots one down. A meteor stops one cell above the stack and becomes a junk cell with an empty gap under it. It never lands on the falling piece: if the piece is in the landing cell, the piece blocks it. A meteor that would stop in the top two visible rows burns up, so it can't block new pieces and cause a crash.
-- **Phase 2 (66% HP): charge-up.** The team's average pedaling (as % of each rider's target) fills a meter. Filling it within 12 s takes 10 s at an average of 100%, and stuns the boss for 6 s (damage ×2). Missing it sends 2 junk rows to everyone.
-- **Phase 3 (33% HP): shield.** Damage drops to ×0.3 until line clears by *different* riders break up to 3 pips (fewer in smaller groups). The shield fades after 25 s anyway.
+- **Pedaling:** 5 m per revolution, counted up to 130% of target RPM.
+- **Boost:** each clear adds its points × 0.14 m, bonuses included.
+
+  | Clear | Boost |
+  | --- | --- |
+  | Single / double / triple / quad | 14 / 42 / 70 / 112 m |
+  | Back-to-back quad, T-spin double | 168 m |
+  | Each combo step | +7 m |
+  | T-spin without lines | small |
+
+- **Boost speed:** spent as a spurt that starts at full speed and slows evenly to zero, lasting 1 s + 1 s per 60 m (3 s at most).
+- **Tuning target:** a rider at target cadence with a quad every 12–15 s gets about 30% of their distance from pedaling.
+- **Crash:** topping out clears the bottom 10 rows, stops you for 3 s and breaks the combo and back-to-back chain.
+- **Course:** junk rows are the course's hazard (interval and rows per segment). Everyone races the same course and piece order all week.
+
+### Opponents
+
+- **Your skill** = weighted average of your last 5 finished races. A first race assumes target pedaling plus a back-to-back quad every 13.5 s (about 3,080 m at 60 RPM).
+- **Field:** built so that matching your skill finishes 2nd of 10.
+  - 앞 라이벌: 7% ahead.
+  - 뒤 라이벌: 3% behind.
+  - The rest: 6–25% behind.
+- **Who fills a slot:** another student's best run this week in your grade, if it's within 1.5% of the slot's goal; otherwise a simulated rider with a nickname and class (mostly simulated for now).
+- **Simulated riders** have their own cadence, early or late form, quad boosts and the odd crash, so places change during the race.
+
+### Screen
+
+- **Before:** a starting-grid intro shows every rider's slot and average and introduces the two rivals (6 s; Enter or a tap skips).
+- **Track:** an 800 m rectangular loop drawn around the board.
+  - Rivals in color, the 6 nearest riders in grey.
+  - Your dot has a 나 tag (크래시 while stopped).
+  - The rider just ahead shows the gap in metres.
+- **Standings:** order and laps. Your place pops lime when you gain a place, red when you lose one.
+- **Events:** passing or being passed by a rival gives a big notice and rings your dot. Each lap gives a notice with the lap time and a light that runs once around the loop. Boost shows `>>>` behind your dot.
+- **Nothing over the board:** clear callouts go to the left feed.
+- **After:** a 완주! splash reveals the standings from last to first, then the result screen (15 s, or Enter).
+
+## 레이드 (co-op boss raid)
+
+Several riders, each on their own tablet, fight one mothership. Code: `js/variants/v6-raid.js` (id `v6e`, kept so old records match) and `js/raid/`.
+
+- **Only line clears deal damage.**
+- **Pedaling** builds pieces, powers the phase-2 charge-up and speeds up revives.
+- **The boss** attacks with junk rows and other hazards.
+
+### Rooms
+
+- **Make:** one tablet creates a room and gets a 4-digit code.
+- **Join:** tap the room under **열린 방**, or type the code under **방 번호로 들어가기**. The code is the only way into a raid already running.
+- **Room list** (`js/room-list.js`, refreshed every 2 s): waiting rooms of every mode, with host name, mode, people, difficulty or tower, and code.
+- **One person, one room:**
+  - 방 나가기 removes you at once (and hands the host role on).
+  - Making or joining another room leaves the old one.
+  - A tablet that vanishes (reload, closed window) is removed after 30 s if anyone else is still connected.
+- **레이드 연습** (혼자 하기) plays on one tablet with no connection, optionally with simulated teammates.
+
+### Host and simulated teammates
+
+- **The host** (whoever made the room) runs the boss. Each tablet plays its own board, sends damage to the host and gets boss state back.
+- **Simulated teammates** fill small groups. The host's tablet runs a real board for each (`js/raid/bot-player.js`).
+  - **Placement score:** lines +0.76, total height −0.51, holes −0.36, bumpiness −0.18, bomb cells cleared +1.2.
+  - **Pace:** pedaling rises and falls (0.4 pieces/s at target), about 0.7 s to think per piece, a worse spot 15% of the time.
+  - **Same rules as riders:** they take every attack, get helped and go down.
+  - **Strength:** about 2,700 damage in 3 minutes at difficulty 3 (2,000 at 8). A bot-only team usually loses.
+  - Their boards travel in the boss state (200 characters each), so a new host continues them.
+
+### Damage and HP
+
+- **Damage = the clear's points**, bonuses included (single 100, quad 800). Pedaling deals none.
+- **Timing:** each clear carries its raid time, so the host applies the stun or shield in effect at that moment even if the clear arrives late.
+- **Boss HP:** 3,240 per rider (about 18 points/s over 3 minutes). It grows if someone joins in phase 1.
+- **Silent tablets:** after 6 s silent, a rider's remaining share comes off the boss. It goes back on if they return.
+
+### Difficulty 1–15
+
+- **Who picks:** the host, in the lobby with − / +. 설정 → 레이드 → 난이도 sets the start level for new rooms. Level 3 = the defaults below.
+- **HP is the same at every level.** Difficulty makes the damage harder to reach.
+- **Low levels:** 1 = junk rows only, 2 adds meteors, 3 adds the jam and bombs.
+- **Higher levels:** more and harder attacks, faster meteors, shorter fuses, longer jams, shorter warnings, earlier enrage, stricter charge-up, shorter stun, tighter shield, longer rests. Big steps are staggered across levels.
+- **Formula:** `difficultyTuning` in `js/raid/boss.js`. Each raid saves its level in `difficulty`.
+- **Bot teams reach** about 104% of the needed damage at level 1, 80% at 2–3, 70% at 5–7, 60% at 9, 45% at 11, 33–38% at 13–15 (±1.5 points of noise).
+
+### Boss (level 3 defaults)
+
+- **Tuning:** 설정 → 레이드, one sub-menu per group (체력과 시간, 공격, 2단계 충전 공격, 3단계 보호막, 쓰러짐과 시뮬레이션 팀원). Changes show in yellow on top of the level, and one button clears them. The host's values apply, fixed at the start. List and limits: `RAID_TUNING` in `js/raid/boss.js`.
+- **Attack timing:** every 18 / 14 / 10 s by phase, every 8 s after the **enrage** at 2:30. Each has a 3 s warning (the main gun glows, icons show what's coming).
+- **Attack kinds** (rules in `js/raid/hazards.js`; each can be switched off, which turns it into junk rows):
+
+  | Attack | Phase | Effect |
+  | --- | --- | --- |
+  | Junk rows | 1+ | 1 row to everyone (2 in phase 3) |
+  | Targeted | 1+ | 3 rows to the rider with the lowest stack |
+  | Meteors (운석) | 1+ | 3 meteors at your tallest columns, falling over 3 s |
+  | Supply jam (고장) | 2+ | No new piece until you pedal 5 revolutions (clears after 12 s) |
+  | Bombs (폭탄) | 3 | 2 top blocks become bombs with a 20 s fuse |
+
+  - **Meteors:** columns are marked red down to where they'll stop. Each line you clear while they fall shoots one down. A meteor stops one cell above the stack as a junk cell with a gap under it. The falling piece blocks it, and one that would stop in the top two rows burns up.
+  - **Bombs:** clearing a bomb's row defuses it for 300 bonus damage, and that shot fires one tier bigger. A bomb that runs out pushes up 1 junk row.
+- **Phase 2 (66% HP), charge-up:** the team's average pedaling (% of each target) fills a meter. Full within 12 s (10 s at 100%) stuns the boss for 6 s (damage ×2). Missing it sends 2 junk rows to everyone.
+- **Phase 3 (33% HP), shield:** damage ×0.3 until clears by *different* riders break up to 3 pips (fewer in small groups). It fades after 25 s.
 - **Help:** clearing 2+ lines removes one junk row from the teammate with the highest stack.
-- **Down:** topping out doesn't eliminate anyone. The bottom 10 rows clear and the rider rests for 5 s, which goes faster the harder the team pedals.
-- The finish scene and result screen show what the team did together (riders, help given) alongside each rider's own damage. There's no damage ranking between riders.
+- **Down:** topping out clears the bottom 10 rows and rests you for 5 s (shorter the harder the team pedals). Nobody is eliminated.
+- **Results** show the team's work (riders, help) beside each rider's own damage. There's no ranking between riders.
 
-**On screen** (`js/raid/hud/space.js`, with flying effects in `js/raid/raid-scene.js`). Nothing explains instead of shows: no alert feed, no hint text, no score, lines or time table, no player card or personal best, no labels, and the countdown shows only the number. The only words are the clock and a one- or two-word callout for big moments: 2단계 / 3단계, 밟아! (charge-up starts), 기절!, 보호막, 깨짐!, 폭주!, and 네 줄! / T-스핀! for your own big clears.
-- **Ships.** Everyone's board is a spaceship. Teammates' boards stand beside yours, bottom-aligned so you can compare stack heights at a glance. They show the teammate's real board, sent with their state 4 times a second (junk rows grey, the rest in their color), without the falling piece. Each board is framed by a drawn hull: a forked bow whose two pointed prongs flank the drop point, swept-back wings on the lower half, and a narrowed stern carrying the engines. Your hull has slightly thicker side walls, with the pedal bar built into the right wall and running lights in the left. Engine flames grow with that rider's pedaling, and each bow prong carries a turret. Lasers appear only during the charge-up, as thick as each rider's pedaling, bending into the orb.
-- **Mothership.** A huge drawn battleship across the top of the screen, running off the top edge, with the HP bar laid over it (the bar eases toward the real value, with a white trail for recent damage). It gathers scorch marks and flickering fires as its HP drops. Its main gun aims at your board, glows before an attack (the ring shows time left, small junk blocks show the rows coming), and recoils when it fires; junk blocks then fly into the boards and the rows appear when they land. When stunned its windows go dark and electricity crackles over it. When enraged its edges and windows turn red. When beaten it explodes and breaks in two, and the finish shows 토벌! or 도망쳤다… with the team's ships flying in.
-- **Boards.** Incoming rows show hatched in red at the bottom of each board that will be hit, with `+N` on yours. A targeted rider gets a reticle. Line clears are the attacks (below). Help is a green `+` flying between boards. A downed board dims (yours under a revive ring with green arrows while the team pedals; a teammate's with circling stars) and its hull greys out.
-- **Clear attacks.** Each clear is a short, escalating shot: energy runs up the hull walls from the cleared rows to the turrets (anticipation), then fires. A single fires one bolt, a double one from each prong, a triple adds the centre. A quad, a T-spin clear or a back-to-back clear converges both prongs into a focus above the drop point and fires a thick vertical beam with a brief full-screen flash. On impact the game freezes for a few frames (hit-stop, longer for bigger hits), the mothership flashes, recoils and shakes, a fireball and a flattened shockwave burst on the hull with sparks and hull chunks, and a scorch mark stays where it hit. Your own board kicks too. The damage number pops out with an overshoot, sized by the clear, and quick hits merge into one growing number (`N 콤보`); `×2` marks a stunned hit. The HP bar drops at once and leaves a white trail that drains a moment later. Shots turn gold while the boss is stunned and splash against the shield. Teammates' clears fire the same way from their own turrets, smaller.
-- **Charge-up:** a red orb under the gun grows; a green ring around it fills with the team meter, and it bursts when full. **Shield:** a membrane around the hull split into segments; each broken one keeps a dot in the breaker's color.
-- **Piece supply.** Pieces form inside a portal on the right (the ring fills as you pedal) and float to the drop point along a tractor beam that flows faster the harder you pedal.
-- **Background.** Stars stream down, faster with pedaling, and the nearer ones stretch into warp lines above target cadence.
+### Screen
 
-**Opening the game on other devices.** There is no invite screen: every device opens the GitHub Pages address and picks the room from the list. For local play, `node server.js` prints this PC's Wi-Fi address at startup (`http://<ip>:5173`), and every device opening it uses the relay built into that server.
+`js/raid/hud/space.js`, with flying effects in `js/raid/raid-scene.js`.
 
-**Network.** The tablets don't connect to each other directly. They go through a small **relay** that only forwards messages within a room (`relay/relay.js`, no dependencies, about 230 lines). `node server.js` runs the relay on the same port as the game, so local play needs nothing extra. Run three browser windows on `http://localhost:5173` to try it. Use separate windows rather than tabs: hidden tabs keep the boss running but don't draw.
+- **Show, don't explain.** No feed, hints, score table, labels or player card. The only words are the clock and short callouts: 2단계 / 3단계, 밟아!, 기절!, 보호막, 깨짐!, 폭주!, 네 줄! / T-스핀!
+- **Ships:** every board is a spaceship.
+  - Teammates' boards stand beside yours, bottom-aligned, showing their real stack (4 updates/s).
+  - The hull has a forked bow with a turret on each prong, wings and engines. Flames grow with pedaling.
+  - Your pedal bar is built into the right wall.
+- **Mothership** across the top, with the HP bar over it (white trail for recent damage).
+  - It gathers scorch marks and fires as HP drops.
+  - Its main gun aims at you, glows before attacks and recoils when it fires.
+  - Stunned: dark windows, electricity. Enraged: red. Beaten: explodes and breaks in two (토벌! or 도망쳤다…).
+- **Boards:** incoming rows hatched red (`+N` on yours), a reticle on a targeted rider, a green `+` for help. Downed boards dim and grey out (yours with a revive ring).
+- **Clear attacks** escalate:
+  - A single fires one bolt, a double one per prong, a triple adds the centre.
+  - A quad, T-spin or back-to-back fires a thick beam with a screen flash.
+  - Hits freeze the game for a few frames, shake the mothership and leave a scorch.
+  - Damage numbers pop and merge (`N 콤보`), and `×2` marks stunned hits. Shots turn gold while stunned and splash off the shield.
+- **Charge-up:** a red orb grows under the gun, ringed by the team meter. Lasers, as thick as each rider's pedaling, bend into it. **Shield:** a segmented membrane; broken segments keep a dot in the breaker's color.
+- **Supply:** pieces form in a portal on the right and float to the drop point on a tractor beam.
+- **Background:** stars stream down faster with pedaling, and stretch into warp lines above target.
 
-- The host broadcasts the full boss state twice a second, and new events (attacks, help, phase changes, end) immediately. Teammates send their state and any events the host hasn't acknowledged 4 times a second. Events carry sequence numbers, so a dropped connection loses nothing and counts nothing twice. The game keeps running locally while the connection is down.
-- If the host's connection is gone for 4 s, the relay makes the longest-connected teammate host, and that tablet continues the boss from the last state it received.
-- Pedaling still needs a secure page for Web Bluetooth, so for school use keep serving the game over HTTPS (GitHub Pages) and run the relay as its own service behind TLS: `node relay/relay.js` (`PORT`, default 8787; `GET /status` answers `{"rooms": n}`, the rooms someone is connected to; `HOST` limits which address it listens on). The relay sees only the labels the tablets send (grade, class, number) and game numbers. No names.
-- **The public relay** runs on the development PC and is reached through Tailscale Funnel at `wss://desktop-dj0jrtb.tail4413e8.ts.net` (`PUBLIC_RELAY` in `js/raid/session.js`). The GitHub Pages build uses it by default; 설정 → 레이드 → 연결 or `?relay=wss://…` overrides it, and a page served by `node server.js` (http or https) uses its own server. `tools/relay-host/install.ps1` (run once in an admin PowerShell) clones `main` to `C:\relay\exergaming-tetris` and registers a scheduled task that starts `relay-host.ps1` at boot, without logging in. That script keeps the relay running, fetches `main` every 3 minutes, and restarts the relay when `relay/` changed (listening only on 127.0.0.1, so only Funnel reaches it), waiting until no room is live (at most 3 hours) because a restart drops every room. Funnel is set once with `tailscale funnel --bg 8787`. Log: `C:\relay\relay-host.log`. The PC must stay on and awake for remote raids to work.
+### Network
 
-**Testing.** `node tools/raid-test.mjs` starts a relay and connects a host and two teammates over real WebSockets. Each tablet is played by a bot at 10× speed. Partway through, the host drops, and the test checks that a teammate takes over and both remaining tablets finish with matching damage counts (allowing for clears made during the takeover, which the new host replays from its last snapshot). The test runs the session on a simulated clock so teammates estimate raid time at the test's speed. `node tools/simulate.mjs` also plays the raid offline with three simulated teammates.
+- **Relay:** tablets talk through a small relay that only forwards messages within a room (`relay/relay.js`, no dependencies). `node server.js` runs it on the game's port.
+- **Try it locally:** open three browser *windows* (not tabs: hidden tabs don't draw) on `http://localhost:5173`. Other devices on the Wi-Fi use the address `node server.js` prints.
+- **Messages:**
+  - The host sends full boss state twice a second, events immediately.
+  - Teammates send their state and unacknowledged events 4 times a second.
+  - Sequence numbers mean a dropped connection loses or double-counts nothing. Play continues locally while offline.
+- **Host takeover:** after 4 s without the host, the relay makes the longest-connected teammate host. It continues from the last state.
+- **Standalone relay:** `node relay/relay.js` (`PORT`, default 8787; `HOST`; `GET /status` returns `{"rooms": n}`). Serve the game over HTTPS for Web Bluetooth and the relay behind TLS. The relay sees only grade/class/number labels and game numbers.
+- **Public relay:** the development PC, through Tailscale Funnel at `wss://desktop-dj0jrtb.tail4413e8.ts.net` (`PUBLIC_RELAY` in `js/raid/session.js`).
+  - The Pages build uses it by default. 설정 → 레이드 → 연결 or `?relay=wss://…` overrides it. A page served by `node server.js` uses its own relay.
+  - **Setup:** run `tools/relay-host/install.ps1` once (admin PowerShell). It clones `main` to `C:\relay\exergaming-tetris` and registers a boot task for `relay-host.ps1`.
+  - **What the task does:** keeps the relay running on 127.0.0.1 and fetches `main` every 3 minutes. If `relay/` changed, it restarts the relay once no room is live (waiting at most 3 hours).
+  - Funnel is set once with `tailscale funnel --bg 8787`. Log: `C:\relay\relay-host.log`. The PC must stay on and awake.
 
-### 마법사의 탑 (co-op on one shared board, prototype), `js/bridge/`
+### Tests
 
-The mode was first called 다리 (a bridge for a walker), then 기차 (track for a train). It's now a staircase up to a wizard's castle. The code still says bridge, plank and walked, and records keep the id `cb`.
+- `node tools/raid-test.mjs`: a relay, a host and two teammates over real WebSockets, played by bots at 10×. The host drops partway; the test checks the takeover and that both remaining tablets end with matching damage.
+- `node tools/simulate.mjs`: plays the raid offline with three simulated teammates (and the race).
 
-Everyone plays on one wide board: 6 columns per player (36 for 6 players, at least 10), 18 visible rows. Each player moves their own piece anywhere on the board; falling pieces pass through each other and only collide with landed blocks. Each player's blocks are all one color, different for each player (cyan, pink, amber, lime, violet, orange), whatever their shape, on the board, in next, and after landing. Teammates' falling pieces are drawn see-through with a numbered tag in their color. Each player has a home zone (dotted borders, a color bar under the board) where their pieces appear. Zones only guide where pieces appear; any piece can go anywhere.
+## 마법사의 탑 (co-op on one board, prototype)
 
-**Pedaling is the fall speed, and nothing else is.** Rows per second = 0.3 + 4.5 × gear (capped at 1.4), so about 4.8 rows/s at target. The **gear** follows your pedal ratio with a lag (2 s time constant, roughly the average of the last 4 s), because a bike's flywheel and the cadence detection lag (about 1–1.5 s) make speeding up and slowing down for a single piece impossible. Steady pedaling gives a steady fall. The ratio the gear follows is capped at the same 1.4, so pedaling (or mashing A/D) faster than that builds nothing extra: when you stop, the gear starts falling right away. The left panel shows the gear as one bar with no numbers: it fills at target cadence, glows above it, and goes red → yellow → green. There is no soft drop (down) and no hard drop, so you can't skip the pedaling. There is no hold either: you play the piece you get.
+Everyone clears lines on one wide board, and each line becomes a step up a tower to the wizard's castle, ahead of rising water. Code: `js/bridge/`. The code still says bridge / plank (older names), and records use the id `cb`.
 
-**Intro.** Before the countdown an intro screen (7 s; a tap or Enter skips it) says one thing, 다 같이 줄을 채워 탑을 올라요!, under the tower's name and height, and shows it as a looping picture (`drawIntroScene()` in `js/bridge/bridge-draw.js`): three players' pieces drop into a small board and complete the bottom row, the row flashes, its cells fly in their colors to the staircase and become a new step, and the team hops up onto it. The countdown after it is only the number. In a networked game everyone starts at the same moment: skipping the intro only lengthens your countdown by the intro time left, and a phone held upright keeps the intro and countdown running behind the turn-sideways hint.
+### Board
 
-**Topping out wipes your zone.** Your pieces appear only inside your zone. If there is no room for one there, or a landing leaves blocks in the hidden rows above a zone, the referee empties that zone's columns from top to bottom. That player keeps playing. Pieces in neighboring zones that leaned on the wiped columns can be left hanging. Any group of touching cells that is no longer connected to the bottom row falls straight down as one shape until it lands, lowest group first (`settleFloating()` in `js/bridge/rules.js`). Rocks fall the same way. The referee sends this as a `fall` op, lines the fall completes are cleared (and give planks), and tablets show the groups dropping into place just after the wipe flash. The penalty is that the zone has to be filled again before those rows can clear for anyone. The blocks pour out and the zone flashes red; you see 구역 비움, and a teammate's wipe shows 비움! over their zone.
+- **Size:** 6 columns per player (at least 10; 36 for 6 players), 18 visible rows.
+- **Pieces:**
+  - Each player moves their own piece anywhere.
+  - Falling pieces pass through each other and only hit landed blocks.
+  - Teammates' falling pieces are see-through with a numbered tag.
+- **Colors:** each player's blocks are one color (cyan, pink, amber, lime, violet, orange).
+- **Zones:** each player has a home zone (dotted borders, color bar under the board) where their pieces appear. Pieces can go anywhere.
+- **Full rows:** teams of 1–3 must fill every cell; teams of 4–5 may leave 1 gap per row, teams of 6 may leave 2 (`GAPS_BY_TEAM`). Without this, bot teams almost never cleared 24–36-wide rows.
 
-**Screen.** A thin line above the board shows the height climbed (and the castle's height on a tower) and 물까지, how many steps the water is below the team. The tower stands at the right of the screen, the full screen height, 6 cells wide. For a team of 5–6, whose board already fills the screen's width, the tower costs about 11% of the cell size (27 → 24 px at 1280 × 800). Smaller teams are limited by height, and dropping the old scene strip makes their boards a little larger.
+### Falling: pedaling only
 
-**Pace: the climb and the water.** Cleared lines become steps: 1 / 3 / 5 / 8 for 1–4 lines at once. Each cleared row squeezes toward the middle, turns to wood (0.3 s), and flies in an arc to its step on the tower (0.6 s), trailing sparks in the colors of the players who built it. The steps run in switchbacks, five across and then back, up a stone tower. **The team always stands together on the top step** (in their colors, mine in front and outlined) and walks up as soon as a new step lands, so height climbed = steps built (1 step = 1 m = the score). **The water is the clock.** It starts 5 steps below the team, on every tower and in endless (`START_PLANKS`; about 50 s before it arrives if nothing is built) and rises at a steady 0.10 steps/s (0.06 solo, whose 10-wide board takes longer to fill), never faster over time. It also rises faster when the team is far ahead: +0.015/s for every step beyond 15 above it, up to 0.25/s (`trainSpeed()`), so a team can't bank an endless cushion, while a struggling team always gets the base speed. Pedal-limited falling caps a team at about 15 pieces per player per minute, about 9 lines/min (0.15/s). When the water reaches the team's step, the climbers wave and a 3 s countdown ring appears over them. A new step in time lifts them clear; otherwise the water rises over them and the game ends, with the team bobbing in it. Nobody is ever underwater while the game goes on. Faint outlines show the steps still to build, and the next three are dashed red.
+- **Fall speed:** 0.3 + 4.5 × gear rows/s, about 4.8 at target.
+- **Gear:** follows your pedal ratio with a 2 s lag (about the last 4 s), since the flywheel and cadence detection make per-piece speed changes impossible. It's capped at 1.4, so faster pedaling (or mashing A/D) banks nothing.
+- **Gear bar:** the left panel shows it with no numbers. It's full at target and glows above it, going red → yellow → green.
+- **No soft drop, hard drop or hold.**
 
-**The tower view and its cloud fallback.** The castle and the wizard always sit at the top of the tower, and the camera keeps the team 6 steps above the bottom of the column. When the climb left to the castle fits the column at normal scale (step height 0.38 cells), the whole tower shows as one piece. When it doesn't (a long tower on a small screen, early in the climb, or always in endless), a cloud band hides the middle, labelled "↑ N m" ("↑ 끝없이" in endless). Below it the view follows the team at the same scale, and above it is the castle. Both views use the same camera, so as the top comes within reach the clouds fade over the last 2 m and the stairs meet the castle's balcony without a jump (`towerGeometry()` in `js/bridge/bridge-draw.js`).
+### Zone wipes
 
-**The wizard casts the hazards.** He stands on his castle balcony at the top of the tower, facing the board. When a hazard is announced he points his staff, shouts the spell ("뿌옇게 되어라!", "이상해져라!", "바위야, 떨어져라!"), and a glowing beam runs from his staff to the target's zone, or one beam to each rock he's holding up, until the hazard starts. He laughs if the water catches the team and panics when the team reaches the top. The wizard, castle, climbers and splash are drawn with shapes in `js/bridge/tower-art.js`.
+- **When:** your piece has no room in your zone, or a landing leaves blocks in the hidden rows above a zone.
+- **What happens:** the referee empties that zone's columns, and you keep playing. Cells left hanging in neighbouring zones fall as connected groups, lowest first (`settleFloating()`), and any lines they complete clear.
+- **The cost:** the zone must be refilled before those rows can clear.
+- **Screen:** your wipe flashes red with 구역 비움; a teammate's shows 비움!
 
-**Towers and endless.** The tower is picked in the room by the host, or on the tower screen in 혼자 연습: five towers or 끝없는 탑 (`js/bridge/levels.js`). Each tower has a fixed height in steps to build: 버섯 탑 10 m (fog only), 덩굴 탑 18 m (+ weird pieces), 바위 탑 26 m (+ rocks), 눈꽃 탑 34 m, 마법사의 성 42 m. On a tower, hazards ramp with **height** instead of time, up to the tower's `peak` (the endless ramp's 5-minute strength = 1; the castle goes to 1.2) and `maxTargets` players at once, so the hardest stretch is just below the top. The moment the steps reach the castle, the team wins. The climb is scored in stars: one for making it, two within height ÷ 0.09 s, three within height ÷ 0.12 s (building faster than the water's base speed). The victory scene (7.5 s): the team climbs the last steps onto the balcony, the wizard shouts "물러가라!", the team jumps together ("영차!") and lands with a "쿵!" that throws him off the balcony. He spins down into the water far below (splash, then just his head: "푸하!"), and his hat flutters down onto my climber's head. Then 꼭대기! with the time and the stars. The tower screen shows each student's best stars and fastest climb per tower, and their highest endless climb. Results compare against that tower's own records, and class standings count endless climbs only. Endless keeps the time-based hazard ramp.
+### Steps and water
 
-**Wide lines may keep a few gaps.** Teams of 1–3 must fill every cell (a 10–18-wide row); teams of 4–5 may leave one empty cell per row; teams of 6 may leave two (`GAPS_BY_TEAM`). Without this, simulated teams of 4–6 almost never cleared a 24–36-wide row: stray holes from teammates covering each other's wells stopped every line.
+- **Steps per clear:** 1 / 3 / 5 / 8 for 1–4 lines. 1 step = 1 m = the score.
+- **The team** stands together on the top step and climbs as soon as a step lands.
+- **Water:**
+  - Starts 5 steps below the team (`START_PLANKS`, about 50 s).
+  - Rises at 0.10 steps/s (0.06 solo, whose 10-wide board is slower to fill), never faster over time.
+- **No banking:** the water speeds up by +0.015/s for each step beyond 15 ahead, up to 0.25/s (`trainSpeed()`). A struggling team always gets the base speed.
+- **Ceiling:** pedal-limited falling caps a team at about 15 pieces per player per minute, about 9 lines/min (0.15/s).
+- **Caught:** when the water reaches the team, a 3 s ring appears. A new step saves them; otherwise the game ends. Nobody is underwater during play.
 
-**How the sync works.** One referee owns the board (`referee.js`). A tablet shows its piece the moment it lands and sends the cells plus the board version it saw. The referee applies landings in the order they arrive and sends every change as a numbered step, so every tablet ends up with the same board (`client.js`). A landing that arrives late is moved down by any rows cleared since the version its sender saw. It then lands exactly where its player put it: any cell that overlaps a block a teammate landed first is dropped, and those cells fade out on the player's screen. Nothing is moved or rejected. Simulated teammates (`bot.js`) fill the seats people don't. They score placements like the raid bots (lines, total height, holes, bumpiness) but tuned for the wide shared board: holes weigh more (−2.5), since one buried hole blocks a row for the whole team; bumpiness weighs more too (−0.5), so they don't build towers; and partly filled wide rows earn a bonus. They range up to 4 columns outside their own lane with only a small penalty (−0.12 per column), so they readily fill a teammate's side. They pick spots they can actually slide to, and pick again when a teammate's block lands or a hazard arrives. **They play around hazards:** a fogged bot avoids its hidden rows (−1.5 per cell placed there), drops the lane penalty and ranges up to 6 columns out, working in its neighbors' lanes until the fog lifts. While rocks hang, each candidate placement is scored after dropping the rocks onto the resulting board in their fall order, so bots shape the surface for the rocks to sit flush (about 0.7 holes under each rock instead of 1.2). In 혼자 연습, `link.js` delays every message by the latency in 설정 (default 150 ms per hop, ±30%, in order per route like a WebSocket). Teammate-to-teammate messages cross the relay twice.
+### Towers and endless
 
-**Playing together over the network** (`js/bridge/net.js`). Rooms are made, listed and joined on the same room screen as the raid, through the same relay. 탑 연습 (under 혼자 하기) goes to the tower screen to play on one tablet with bots as before. The host picks the tower with − / + and adds simulated teammates for the empty seats (6 seats in all; anyone past 6 waits for the next game). On 출발 the host fixes the seats: the host is seat 1, the others follow in the order they joined, then the bots. A seat is a zone and a color. The host's tablet runs the referee and the bots; every other tablet runs only its own seat and sees the rest as falling pieces and landed blocks. Messages go through `NetLink`, which has `FakeLink`'s shape: `'*'` reaches everyone, `'ref'` reaches the host. A teammate tablet asks the referee for the whole board again (`sync`) after it reconnects, when a numbered step has been missing for 1 s, or when one of its pieces has gone unconfirmed for 3 s; the referee answers with the board and the piece numbers it has placed, and the tablet resends the pieces the referee never got, exactly as first sent (the referee ignores a piece number it has already placed). The referee, bots and network keep running while the host pauses or its window is hidden. **Not handled yet:** if the host's tablet drops out for 6 s, or the relay names a new host, the game ends for everyone (`host-lost`): the referee doesn't move to another tablet. A teammate who leaves mid-game leaves their zone unplayed. Nobody can join a game in progress. `node tools/tower-net-test.mjs [tower 1–5, default endless]` runs a relay with a host, two teammates and one host bot, all played by bots at about 10× speed; it cuts one teammate's connection and drops another's messages for 6 s, and checks that every board matches the referee's throughout and that all tablets end the same way.
+The host picks in the room; 탑 연습 picks on the tower screen. `js/bridge/levels.js`.
 
-**Hazards are the difficulty curve** (prototype), and they break the habit of just playing your own lane. The referee sends the first hazard about 20 s in and warns everyone 3 s ahead: the target zone blinks with a countdown, and a callout says who gets what. Over the first 5 minutes the gap between hazards shrinks from 22–32 s to 8–12 s, and fog grows from 14 s × 9 rows to 20 s × 13 rows. Every 3 minutes one more player is hit at once (1, then 2 from 3:00, 3 from 6:00, …), always sparing at least one player, so there's no ceiling. Players hit together get the same kind of hazard and share one callout ("1·3번에게 안개"). The referee avoids the players it just hit when it can. The curve is `hazardPlan()` in `js/bridge/rules.js`.
-- **안개 (fog):** for 14–20 s, the bottom 9–13 rows of the target's zone are hidden under an opaque cloud **on that player's tablet only** (solo: only a random left or right half, `cols`, since the whole board left nothing to play), including their own falling piece and landing preview once inside it. Teammates see a light haze and "안개 · N번은 안 보여요", so they can call out what's under it. A fogged bot plans from what it can see (fogged cells look empty), so it moves to its neighbors' lanes instead of guessing.
-- **괴상한 조각 (weird piece):** the target's next piece becomes one of six big odd shapes (plus, U, W-steps, hollow ring, long hook, 7-cell T; `WEIRD_TYPES` in `js/engine.js`). They never come from the 7-bag, can't be held, and rotate with simple side-and-up kicks.
-- **바위 (rock), board-wide:** rocks don't pick a player. A wave hangs several small lumpy stones (3–4 connected cells each, at most 3 × 3; they were 5–6 until playtests found rocks the hardest hazard by far, from the referee's shape grower `rockShape()`) scattered across the top of the whole board with at least one free column between them, so they often straddle lane boundaries (`rockCluster()`). The count grows with the hazard strength and the board's width: 1.5 → 3, plus 0.5 → 0.9 per extra 6 columns (`ROCK_BASE`, `ROCK_PER_ZONE`), rounded. In endless that's 2 → 4 rocks for 1–2 players, 3 → 6 for 4 and 4 → 8 for 6 over the 5-minute ramp; on a tower the count follows its height ramp instead (for example 4 → 6 on 바위 탑 and 4 → 8 on 마법사의 성 for 6 players). A narrow board takes only as many as fit. They hang for 8 s, so everyone can shape the board for them: they collide with nothing, shake harder in their last 2 s, show a countdown, and draw dashed outlines where they will land. The outlines account for the drop order, so a rock that will land on an earlier one is shown on top of it. Then they drop one by one in random order, 0.25 s apart, at 30 rows/s, and stick where they stop. Their cells count toward line clears like any others (a line they complete gives steps too), and they can bury holes or, landing high, fill the spawn rows and wipe a zone. Each is drawn as one stone with highlighted edges and cracks, not as blocks. The referee does the drops and sends one `rock` op per rock; tablets animate the falls locally. Everyone gets the same callout, "바위 N개!"
+| Tower | Height | Hazards |
+| --- | --- | --- |
+| 버섯 탑 | 10 m | fog |
+| 덩굴 탑 | 18 m | + weird pieces |
+| 바위 탑 | 26 m | + rocks |
+| 눈꽃 탑 | 34 m | all, up to 2 players hit at once |
+| 마법사의 성 | 42 m | all, up to 3 at once, strongest |
+| 끝없는 탑 | — | all, strength grows with time |
 
-The hazard is chosen by the referee and sent to every tablet as a `hazard` message, so all tablets agree on who gets what. Rock waves don't count as hitting anyone, so they don't change who the next fog or weird piece avoids. Turn it off with 설정 → 게임 방식 → 위험 요소.
+- **On a tower, hazards ramp with height,** up to the tower's `peak` (1 = endless at 5 minutes) and `maxTargets`, so the hardest stretch is just below the top.
+- **Win:** reach the castle.
+- **Stars:** 1 for reaching the top, 2 within height ÷ 0.09 s, 3 within height ÷ 0.12 s.
+- **Records:** the tower screen shows each student's best stars and fastest climb per tower, and their best endless height. Class standings count endless only.
 
-Settings: 설정 → 게임 방식 → 팀 인원 (1–6, default 6) and 연결 지연 흉내 (0–600 ms) for 혼자 연습, and 위험 요소 (on by default; the host's setting applies in a room). Tuning constants are `BRIDGE` in `js/bridge/rules.js`. `node tools/bridge-sim.mjs [games] [latency ms] [on|off] [tower 1–5]` plays every team size with bots (`off` turns hazards off; a tower number plays that tower and reports how often the team reaches the top and the stars). On towers, at 150 ms, with the water starting 5 steps below (4 games per tower and team size, so the rates are rough), all-bot teams of 4–6 always or nearly always reach the top of 버섯 탑, 덩굴 탑 and 바위 탑 (2–3 stars), and of 눈꽃 탑 three times in four. Only teams of 6 reach the top of 마법사의 성, half the time. Teams of 2–3 are much weaker since the start moved from 12–14 steps to 5: they reach the top of 버섯 탑 half the time or more, 덩굴 탑 a quarter of the time, and never anything higher. Teams of 3, the widest board that needs full rows, are the weakest. Since solo fog covers only half the board, the solo bot reaches the top of 버섯 탑 in 1 of 4 runs, 덩굴 탑 in 4 of 4 and 바위 탑 in 2 of 4 (it never did when fog covered the whole board). Without hazards, at 150 ms, every team size except 3 outlasts the simulator's 10-minute cap (teams of 3 last about 5 minutes, sometimes only one), with each bot placing about 13–17 pieces a minute. In endless with hazards, all-bot teams of 2–3 last about 2–3 minutes and teams of 4–6 about 5–9 minutes. The water's speed-up when the team is far ahead spends the cushion that good stretches build. Bots never help each other or call out under fog, so this overstates the cost. A few pieces per game lose a cell or two to an overlap (more on bigger teams).
+### Hazards
 
-## 서버 난이도 (admin dashboard), `admin.html`
+The referee picks them and sends a `hazard` message to every tablet. The curve is `hazardPlan()` in `js/bridge/rules.js`. Turn hazards off with 설정 → 게임 방식 → 위험 요소 (the host's setting applies in a room).
 
-Difficulty values that apply to everyone on one relay, edited on a web page: `admin.html` next to the game (`https://twilight-devcra.github.io/exergaming-tetris/admin.html` for the public relay, `http://localhost:5173/admin.html` locally). It connects to the same relay as the game (same rules as `relayUrlFor`, so `?relay=wss://…` works) and asks for the **admin key**. The relay makes one the first time it is needed and keeps it in `.relay/admin-key.txt` next to the repo (`C:\relay\exergaming-tetris\.relay\admin-key.txt` on the relay PC; `ADMIN_KEY` in the environment overrides it). To change the key, edit that file: the relay checks the file whenever an admin message arrives, and the next message uses the new key, with no restart (an empty or missing file keeps the current key). A dashboard still holding the old key gets 키가 맞지 않아요 on its next 5 s refresh and asks for the new one. `node server.js` prints a link with the key in it, and the page remembers the key in that browser. The relay closes a connection after 5 wrong keys. Because the public relay is reachable from the internet through Funnel, only someone with the key can change anything. `server.js` refuses paths that start with a dot, so it doesn't serve the key file.
+- **Timing:** the first comes about 20 s in, with a 3 s warning (the target zone blinks; a callout says who gets what).
+- **Endless ramp:** over 5 minutes, gaps shrink from 22–32 s to 8–12 s. Every 3 minutes one more player is hit at once, always sparing one.
+- **Targets:** players hit together get the same kind and one callout ("1·3번에게 안개"). The referee avoids repeat targets. Rock waves don't count as hitting anyone.
 
-**What it changes now: 마법사의 탑.** Water (base speed, how far below the team it starts, the speed-up when the team is far ahead, top speed, the 3 s grace), steps per 1–4 lines, the empty cells a full row may keep for teams of 4–6, falling speed (creep and pedal), and the hazards (first hazard, intervals, ramp, warning, fog length and height, rock hang time and count). The list is `TOWER_TUNING` in `js/bridge/rules.js` (each entry has a label, unit, optional note, range and step). Adding a value there adds it to the page, and the relay doesn't need a restart because it doesn't know what the values mean. The raid isn't on the page: it already has difficulty 1–15 and per-host tuning in 설정 → 레이드. A mode can be added with its own schema (the `MODES` list in `admin.html`).
+| Hazard | Effect |
+| --- | --- |
+| **안개 (fog)** | Bottom 9–13 rows of the target's zone hidden for 14–20 s, **on their tablet only**. Solo: a random left or right half (`cols`). Teammates see a light haze and "안개 · N번은 안 보여요". |
+| **괴상한 조각 (weird piece)** | The target's next piece is one of six big odd shapes (`WEIRD_TYPES` in `js/engine.js`): no hold, simple kicks. |
+| **바위 (rocks)** | Board-wide: small stones hang over the board for 8 s, then drop one by one and stick. |
 
-**How the values travel.** Saving sends `{ t: 'admin', op: 'set' }` to the relay, which stores the values in `.relay/tuning.json` (only values that differ from the defaults, kept across restarts and the relay host's `git reset`) and sends `{ t: 'tuning', values }` to every connected device. Each device also gets the values as soon as it connects (the room screen's list connection is enough) and keeps the last ones in localStorage (`pedalblocks.serverTuning`, `js/tuning.js`). Every value is clamped to the range in the schema on the tablet. **A game never changes once it starts.** The tower host puts its values into the start message (`start.tuning`), and every tablet resets `BRIDGE` to the defaults and applies them before building the board (`applyTowerTuning()`), so everyone in a room plays the same rules even if a tablet missed an update. 혼자 연습 uses the last values the device received. The tools (`bridge-sim`, `tower-net-test`) run on the defaults, or on `settings.towerTuning` when a test sets it. Above the controls, the page shows the water speed per minute for a team and for one player. It also shows how many devices are connected and every room with its mode, people, and whether it is waiting or playing, refreshed every 5 s. Changes not yet saved are marked in orange, and values that differ from the default in blue.
+- **Rocks in detail:**
+  - Each rock is 3–4 connected cells (at most 3 × 3, `rockShape()`), spread with a free column between them (`rockCluster()`).
+  - Count: 1.5 → 3 plus 0.5 → 0.9 per extra 6 columns (`ROCK_BASE`, `ROCK_PER_ZONE`). Endless with 6 players: 4 → 8.
+  - While hanging they collide with nothing, shake in their last 2 s and show dashed landing outlines in drop order.
+  - They drop 0.25 s apart at 30 rows/s. Their cells count toward lines, and they can bury holes or wipe a zone.
+
+### Screen
+
+- **HUD line** above the board: height climbed (and the castle's height on a tower), and 물까지, the steps to the water.
+- **Tower:**
+  - It's 6 cells wide and stands at the right edge, full height. For teams of 5–6 it costs about 11% of the cell size.
+  - Cleared rows turn to wood and fly to their step; the steps switchback up a stone tower.
+  - Faint outlines show the steps still to build, the next three dashed red.
+- **Tower view** (`towerGeometry()`): the castle is always at the top, and the camera keeps the team 6 steps above the bottom. If the rest of the climb doesn't fit, a cloud band hides the middle ("↑ N m", or "↑ 끝없이"). It fades over the last 2 m, so the stairs meet the balcony.
+- **Wizard** (`js/bridge/tower-art.js`): on the balcony, he points his staff and shouts each spell ("뿌옇게 되어라!", "이상해져라!", "바위야, 떨어져라!") with a beam to the target. He laughs when the water wins and panics near the top.
+- **Intro** (7 s, tap or Enter skips; `drawIntroScene()`): 다 같이 줄을 채워 탑을 올라요! with a looping picture of a row becoming a step. In a networked game skipping only lengthens your countdown.
+- **Victory** (7.5 s): the team climbs onto the balcony and jumps ("영차!" … "쿵!"). The wizard falls into the water ("푸하!") and his hat lands on your climber. Then 꼭대기! with time and stars.
+
+### Sync and bots
+
+- **One referee owns the board** (`referee.js`).
+  - A tablet shows its piece on landing and sends the cells with the board version it saw.
+  - The referee applies landings in arrival order and sends each change as a numbered step (`client.js`).
+- **Late landings** move down by rows cleared since; cells that overlap a teammate's earlier block are dropped and fade. Nothing is moved or rejected.
+- **Bots** (`bot.js`) fill empty seats. Placement weights:
+  - Holes −2.5 (a buried hole blocks a row for everyone).
+  - Bumpiness −0.5.
+  - A bonus for partly filled wide rows.
+  - −0.12 per column outside their lane, ranging up to 4 columns out.
+- **Bots and hazards:**
+  - Under fog, a bot plans from what it can see, avoids its fogged cells (−1.5 each) and works up to 6 columns into neighbours' lanes.
+  - While rocks hang, it scores each placement after dropping the rocks, so they sit flush (0.7 holes per rock instead of 1.2).
+- **Simulated latency** in 혼자 연습: `link.js` delays messages by 설정's latency (default 150 ms per hop, ±30%, in order).
+
+### Playing over the network
+
+`js/bridge/net.js`.
+
+- **Rooms:** the same room screen and relay as the raid. 6 seats: the host first, then joiners in order, then bots. Anyone past 6 waits.
+- **Who runs what:** the host's tablet runs the referee and bots. Every other tablet runs only its own seat. `NetLink` has `FakeLink`'s shape (`'*'` = everyone, `'ref'` = host).
+- **Resync:** a tablet asks for the whole board (`sync`) after reconnecting, when a step is missing for 1 s, or when a piece is unconfirmed for 3 s. It then resends pieces the referee never got.
+- **The host keeps running** while paused or hidden.
+- **Not handled yet:**
+  - If the host drops for 6 s or the relay names a new host, the game ends for everyone (`host-lost`).
+  - A teammate who leaves leaves their zone unplayed.
+  - Nobody can join mid-game.
+
+### Settings and tools
+
+- **Settings:** 설정 → 게임 방식 → 팀 인원 (1–6, default 6), 연결 지연 흉내 (0–600 ms), 위험 요소. Tuning constants: `BRIDGE` in `js/bridge/rules.js`.
+- `node tools/bridge-sim.mjs [games] [latency ms] [on|off] [tower 1–5]`: all-bot teams of every size (`off` = no hazards; a tower number reports tops and stars).
+- `node tools/tower-net-test.mjs [tower 1–5]`: a relay, a host, two teammates and a host bot at 10×. It cuts one connection, drops another's messages for 6 s, and checks every board matches the referee's.
+
+**Bot results** (150 ms, 4 games each, so rough):
+
+| Team | Towers (with hazards) | Endless, hazards | Endless, no hazards |
+| --- | --- | --- | --- |
+| 1 | 버섯 1/4, 덩굴 4/4, 바위 2/4 | — | outlasts the 10-min cap |
+| 2–3 | 버섯 half or more, 덩굴 a quarter, nothing higher | 2–3 min | 2: outlast the cap; 3: about 5 min |
+| 4–6 | 버섯–바위 nearly always (2–3 stars), 눈꽃 3/4, castle only teams of 6 (half) | 5–9 min | outlast the 10-min cap |
+
+- **Pace:** each bot places about 13–17 pieces a minute.
+- **Weakest:** teams of 3, the widest board that needs full rows.
+- **Overstated cost:** bots never help each other or call out under fog, so hazards cost them more than they would a real team.
+
+## 서버 난이도 (admin page)
+
+`admin.html` sets difficulty values for everyone on one relay.
+
+- **Address:** `https://twilight-devcra.github.io/exergaming-tetris/admin.html` (public relay) or `http://localhost:5173/admin.html`. It connects like the game (`?relay=wss://…` works).
+- **What it changes:** 마법사의 탑 only:
+  - Water: speed, start distance, speed-up when ahead, top speed, grace.
+  - Steps per 1–4 lines and gaps for teams of 4–6.
+  - Fall speed.
+  - Hazards: timing, ramp, warning, fog, rocks.
+
+  The raid has its own difficulty 1–15 and host tuning.
+- **Schema:** `TOWER_TUNING` in `js/bridge/rules.js` (label, unit, note, range, step). Adding a value adds it to the page with no relay restart. More modes go in `MODES` in `admin.html`.
+- **The page** shows the water speed per minute (team and solo), the connected devices and every room, refreshed every 5 s. Unsaved changes are orange, non-defaults blue.
+
+### Admin key
+
+- **Where:** the relay creates it in `.relay/admin-key.txt` (relay PC: `C:\relay\exergaming-tetris\.relay\admin-key.txt`). `ADMIN_KEY` in the environment overrides it.
+- **Changing it:** edit the file. It's read on every admin message, with no restart; an empty or missing file keeps the current key. Open dashboards ask for the new key on their next refresh.
+- `node server.js` prints a link with the key; the page remembers it per browser.
+- **Protection:** 5 wrong keys close the connection. `server.js` doesn't serve dot-paths, so the key file stays private.
+
+### How values travel
+
+- **Save:** sends `{ t: 'admin', op: 'set' }`. The relay stores non-default values in `.relay/tuning.json` (it survives restarts and `git reset`) and sends `{ t: 'tuning', values }` to every device.
+- **Devices** get the values on connecting (the room list's connection is enough), keep the last ones in localStorage (`pedalblocks.serverTuning`, `js/tuning.js`) and clamp them to the schema.
+- **A game never changes once started.** The tower host puts its values in the start message (`start.tuning`). Every tablet resets `BRIDGE` to defaults and applies them (`applyTowerTuning()`).
+- **Solo practice** uses the device's last values. The tools use defaults, or `settings.towerTuning`.
 
 ### Balance test (밸런스 측정)
 
@@ -199,36 +467,40 @@ Only rocks clearly cost the bot anything. Real players forget what's under the f
 
 **Bot runs:** `node tools/balance-sim.mjs [runs] [skill 0–6] [tightness 0–4]` for the basic test, `node tools/balance-sim.mjs hazards [runs]` for the hazard test.
 
-## Structure
+## Code map
 
-- `js/engine.js` — puzzle rules: the standard rotation system with wall kicks, 7-bag randomizer, hold, ghost piece, lock delay, junk rows. Scoring follows the guideline (all × level, which is always 1): lines 100/300/500/800; T-spins (3-corner rule, last move a rotation) 400/800/1200/1600 for 0–3 lines, mini T-spins 100/200/400; back-to-back ×1.5 when quads or line-clearing T-spins follow each other with no ordinary clear between; combo +50 × the combo count for each consecutive piece that clears lines. Seeded RNG so a game can be replayed later.
-- `js/game.js` — one game: engine + mode + pedal stats.
-- `js/pedal/` — the Cardio-P pedal over Web Bluetooth, copied from `exergaming-web-prototype` (`pedal-link.js`, `cadence-est.js`), plus simulation (`pedal.js`, `pedal-input.js`).
-- **Spawn rows are drawn.** Pieces appear in the two hidden rows above the 20-row field and drop one row at once, as in the guideline. Every mode draws those two rows as a darker band on top of the board, with a line marking the top of the field, so a new piece is fully visible from the moment it appears. Blocks that reach the band are visible too. This changes only the drawing (the board is 22 rows tall on screen); the rules are unchanged.
-- `js/renderer.js`, `js/draw.js` — canvas drawing in an esports-HUD style (modeled on what Korean elementary and middle schoolers play: Brawl Stars, Roblox, Valorant): a dark base, chamfered panels, one neon accent per state, flat beveled blocks, Korean HUD labels (점수, 다음, 페달 속도; English only for the Enter key and units like m). Line clears show a slanted 한 줄–네 줄 callout (T-스핀 두 줄 etc. in the T piece's purple) with points and any 백투백 / 콤보 bonus, plus a feed line per bonus, at the top of the left feed (never over the board). A feed on the left logs clears, combos, junk rows, boost or slowdown, and beating the personal best. The player card tracks progress toward that personal best. The perspective floor grid moves with pedaling. All art is drawn in code with this game's own color palette.
-- Fonts are Chakra Petch (numbers and Latin letters) and Noto Sans KR from Google Fonts. Offline, the page falls back to system fonts.
-- `js/storage.js` — settings and game log in localStorage, weekly class standings, CSV export.
-- `js/raid/` — the raid: `boss.js` (the boss rules, run by the host; all state is one JSON object), `raid-scene.js` (flying effects, the overlay on your board, team state), `session.js` (relay connection, host/teammate roles, acknowledgements, host takeover, offline practice), `hud/space.js` (the raid screen) on `hud/base.js` (callouts, clock, HP bar, pedal bar, lasers, finish scene). A mode can take over both side panels with `drawHud`, the background with `drawBackdrop`, and the board frame with `drawBoardFrame`, each by returning true (`js/variants/base.js`).
-- `relay/relay.js` — the raid relay (WebSocket, rooms, host takeover, the open-room list, server difficulty values and the admin key). `server.js` attaches it.
-- `admin.html`, `js/tuning.js` — the 서버 난이도 page and the shared tuning helpers (see **서버 난이도**).
-- `js/room-list.js` — the 열린 방 list on the room screen.
-- `tools/simulate.mjs` — headless smoke test: a simple bot (`tools/bot.mjs`, the raid's `js/raid/bot-player.js`) plays both modes at several cadences (`node tools/simulate.mjs`).
-- `tools/raid-test.mjs` — raid network test (see **레이드**).
-- `tools/bridge-sim.mjs` — headless 마법사의 탑 runs (endless or a tower) with an all-bot team for every size (see **마법사의 탑**).
-- `tools/tower-net-test.mjs` — 마법사의 탑 network test (see **마법사의 탑**).
-- `tools/balance-sim.mjs` — the bot plays the admin balance test and prints the recommendations, or re-measures `TEAM_FROM_SOLO` with `calibrate` (see **서버 난이도**).
+| Path | What |
+| --- | --- |
+| `js/engine.js` | Puzzle rules: SRS with wall kicks, 7-bag, hold, ghost, lock delay, junk rows, scoring, seeded RNG |
+| `js/game.js` | One game: engine + mode + pedal stats |
+| `js/main.js` | Screens and app flow |
+| `js/variants/` | Modes (`base.js`, supply and conveyor base classes, race, raid) |
+| `js/renderer.js`, `js/draw.js` | Canvas drawing: dark esports-HUD style, Korean labels, the left feed, the moving floor grid |
+| `js/theme.js`, `css/themes.css` | Themes |
+| `js/pedal/` | Cardio-P pedal over Web Bluetooth (`pedal-link.js`, `cadence-est.js`, from `exergaming-web-prototype`) and the simulator (`pedal.js`, `pedal-input.js`) |
+| `js/storage.js` | Settings, game log, weekly class standings, CSV export |
+| `js/raid/` | Raid: `boss.js` (rules, run by the host), `hazards.js`, `raid-scene.js`, `session.js` (relay, roles, takeover, offline), `bot-player.js`, `hud/` |
+| `js/bridge/` | 마법사의 탑: `rules.js`, `referee.js`, `client.js`, `bot.js`, `net.js`, `link.js`, `levels.js`, `bridge-game.js`, `bridge-draw.js`, `tower-art.js`, `balance.js` |
+| `js/room-list.js` | The 열린 방 list |
+| `js/tuning.js`, `admin.html` | Server difficulty values and their page |
+| `relay/relay.js` | Relay: rooms, host takeover, room list, server values, admin key. `server.js` attaches it |
+| `tools/` | `simulate.mjs`, `raid-test.mjs`, `bridge-sim.mjs`, `tower-net-test.mjs`, `balance-sim.mjs`, `relay-host/` |
+
+- **Drawing:** all art is drawn in code. A mode can take over the side panels (`drawHud`), background (`drawBackdrop`) or board frame (`drawBoardFrame`) by returning true (`js/variants/base.js`).
+- **Fonts:** Chakra Petch (numbers, Latin) and Noto Sans KR from Google Fonts, falling back to system fonts offline.
 
 ## Data
 
-Each game is stored on the tablet with grade, class, student number, score, cadence statistics, a per-second RPM trace, and the kid's 1–3 rating. No names are stored. **Class standings** use, for each class, the average of every student's best score this week, kept separately per mode and grade. 설정 → 기록 → CSV 내보내기 exports everything, including a `playedAgain` column (the same student started another game within 10 minutes).
+- **Stored on the tablet** for each game: grade, class, number, score, cadence stats, a per-second RPM trace and the kid's 1–3 rating. No names.
+- **Class standings:** per class, the average of every student's best score this week, kept separately per mode and grade.
+- **Export:** 설정 → 기록 → CSV 내보내기, with a `playedAgain` column (the same student started another game within 10 minutes).
 
 ## Known gaps
 
-- None of the numbers have been tuned with real kids yet.
-- The leaderboard only covers the one tablet. There is no sync or server (the raid relay only forwards live raid messages and stores nothing).
-- The public relay is only up while the development PC is on and awake. When it isn't, raids and the tower from the Pages build can't connect (혼자 연습 still works).
-- Raid boss HP and attack timing are tuned against simple bots, not real kids.
-- No PIN lock on settings yet.
-- The controller mapping is assumed. Adjust `GAMEPAD` in `js/controls.js` once the handlebar controllers are identified.
+- No numbers are tuned with real kids yet (including raid HP and attack timing, tuned against bots).
+- Records live on one tablet. There's no sync; the relay stores nothing but server values.
+- The public relay is up only while the development PC is on. Without it, rooms from the Pages build can't connect (혼자 하기 still works).
+- No PIN lock on settings.
+- The gamepad mapping is assumed (`GAMEPAD` in `js/controls.js`).
 - Rules follow the community Tetris Wiki guideline until The Tetris Company provides the official one.
-- Auto-pause on idle pedaling only applies while a sensor is connected.
+- Auto-pause on idle pedaling only works with a sensor connected.
