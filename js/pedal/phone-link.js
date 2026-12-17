@@ -8,12 +8,16 @@
 //   PC → 휴대폰  { p: 'calibrate', op: 'start', beatMs, ms }  지금부터 ms 동안 기록해 보정한다 (박자와 안내는 PC 화면이 한다)
 //                { p: 'calibrate', op: 'fast', rpm }  빠르게 재기 결과를 휴대폰에 저장 → { p: 'calibration', fast }
 //                { p: 'calibrate', op: 'cancel' | 'clear' }  (clear 는 빠르게 재기도 지운다)
+//                { p: 'reload' }  휴대폰 페이지를 새로 고친다 (v 가 다를 때)
 // 중계는 게임과 같다 (relayUrlFor): GitHub Pages 면 공용 중계, node server.js 면 그 서버 (같은 와이파이의 휴대폰은 http://PC주소:포트 로 연다).
 // 아이폰은 HTTPS 페이지에서만 움직임 센서를 쓸 수 있어 GitHub Pages 로 연다. 안드로이드 크롬은 http 로도 된다.
 import { relayUrlFor } from '../raid/session.js';
 
 export const PHONE_KIND = 'phone-pedal';
 export const PHONE_SEND_MS = 250;
+// 휴대폰 페이지와 게임이 같은 약속을 쓰는지: 메시지를 바꾸면 올린다. 휴대폰은 'pedal' 메시지마다 v 로 보낸다.
+// 휴대폰 탭이 열린 채로 남아 있으면 예전 코드가 그대로 돈다: 게임은 v 가 다르면 새로 고치라고 보이고, { p: 'reload' } 를 보낸다
+export const PHONE_PROTOCOL = 3;
 const RETRY_MS = 2000;
 
 export function phoneRelayUrl() {
@@ -188,6 +192,6 @@ export class PhonePedalClient extends RelayPeer {
 
   // extra: { amp, thr, cal }
   sendRpm(rpm, revolutions, extra = {}) {
-    this.toPc({ p: 'pedal', rpm: Math.round(rpm * 10) / 10, revs: revolutions, ...extra });
+    this.toPc({ p: 'pedal', v: PHONE_PROTOCOL, rpm: Math.round(rpm * 10) / 10, revs: revolutions, ...extra });
   }
 }

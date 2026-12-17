@@ -57,7 +57,8 @@ function serve(request, response) {
   if (url.split('/').some((part) => part.startsWith('.'))) return response.writeHead(403).end(); // .relay (관리 열쇠), .git, .claude
   fs.readFile(file, (error, data) => {
     if (error) return response.writeHead(404).end('not found');
-    response.writeHead(200, { 'Content-Type': (types[path.extname(file)] || 'application/octet-stream') + '; charset=utf-8' });
+    // no-cache: 고친 코드가 바로 보이게 (특히 휴대폰 페달 페이지와 그 모듈)
+    response.writeHead(200, { 'Content-Type': (types[path.extname(file)] || 'application/octet-stream') + '; charset=utf-8', 'Cache-Control': 'no-cache' });
     response.end(data);
   });
 }

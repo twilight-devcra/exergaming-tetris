@@ -3,7 +3,7 @@ import { Game } from './game.js';
 import { Renderer } from './renderer.js';
 import { Controls } from './controls.js';
 import { PedalInput } from './pedal/pedal-input.js';
-import { PhonePedalHost } from './pedal/phone-link.js';
+import { PhonePedalHost, PHONE_PROTOCOL } from './pedal/phone-link.js';
 import { qrSvg } from './qr.js';
 import { VARIANTS, variantById } from './variants/index.js';
 import { LEVELS, levelById } from './bridge/levels.js';
@@ -1339,7 +1339,7 @@ const App = {
   // 1. 박자: 세 박자를 센 뒤 휴대폰에 '지금부터 12초 기록' 을 보내고, 박자를 계속 보이고 들려준다. 휴대폰이 셈한 결과를 받아 보인다
   // 2. 빠르게: 이어서 10초 동안 휴대폰이 읽은 RPM 을 모아 빠르기를 정하고 휴대폰에 저장한다 (fastOnly 면 이것만)
   async runPhoneCalibration({ fastOnly = false } = {}) {
-    if (this.calibrationRun || this.phoneHost?.state !== 'paired') return;
+    if (this.calibrationRun || this.phoneHost?.state !== 'paired' || this.phoneOutdated()) return;
     const BEAT_MS = 1000;
     const COUNT_IN = 3;
     const RECORD_BEATS = 12;
@@ -1462,10 +1462,16 @@ const App = {
     if (fast < beatRpm * 1.15) return { ok: false, text: `2. 빠르게: ${Math.round(fast)} RPM 으로 박자 (${beatRpm}) 와 거의 같았어요. 조금 더 빠르게 해 주세요. 이전 값을 그대로 씁니다.` };
     this.phoneHost.toPhone({ p: 'calibrate', op: 'fast', rpm: Math.round(fast) });
     const reply = await this.waitCalibration(3000);
-    if (!reply || !(reply.fast > 0)) return { ok: false, text: '2. 빠르게: 휴대폰에서 답이 없어요.' };
+    if (!reply || !(reply.fast > 0)) return { ok: false, text: '2. 빠르게: 휴대폰에서 답이 없어요. 휴대폰 페이지를 새로 고쳐 보세요.' };
     const target = this.simulatorTarget();
     const atTarget = Math.round((fast * target) / (target * BRIDGE.MAX_RATIO));
     return { ok: true, text: `2. 빠르게: ${Math.round(fast)} RPM. 이제 휴대폰 ${Math.round(fast)} RPM 이 게임의 최고 (${Math.round(target * BRIDGE.MAX_RATIO)} RPM, 목표의 ${Math.round(BRIDGE.MAX_RATIO * 100)}%) 이고, 목표 ${target} RPM 은 휴대폰 ${atTarget} RPM 이에요. 휴대폰에 저장했어요.` };
+  },
+
+  // 휴대폰 페이지가 이 게임과 다른 (예전) 코드다: 열어 둔 탭은 새로 고치기 전까지 예전 코드가 돈다
+  phoneOutdated() {
+    const phone = this.phoneHost?.phone;
+    return !!phone && phone.v !== PHONE_PROTOCOL;
   },
 
   // 매 프레임: 휴대폰이 보낸 흔들림 크기와 보정 상태
@@ -1473,11 +1479,25 @@ const App = {
     const phone = this.phoneHost?.state === 'paired' ? this.phoneHost.phone : null;
     $('#sim-phone-live').classList.toggle('hidden', !phone);
     const open = !$('#phone-calib').classList.contains('hidden');
+    const outdated = this.phoneOutdated();
     if (open) {
-      for (const id of ['#calib-run', '#calib-fast', '#calib-clear']) $(id).disabled = !!this.calibrationRun || !phone;
+      for (const id of ['#calib-run', '#calib-fast', '#calib-clear']) $(id).disabled = !!this.calibrationRun || !phone || outdated;
     }
     if (!phone) {
       if (open) $('#calib-mode').textContent = '휴대폰이 연결돼 있지 않아요';
+      return;
+    }
+    $('#sim-phone-mode').classList.toggle('warn-text', outdated);
+    $('#calib-mode').classList.toggle('warn-text', outdated);
+    if (outdated) {
+      // 새로 고치라고 부탁한다 (그 부탁을 아는 페이지면 스스로 새로 고친다). 10초마다
+      if (!(performance.now() - (this.phoneReloadAt || -Infinity) < 10000)) {
+        this.phoneReloadAt = performance.now();
+        this.phoneHost.toPhone({ p: 'reload' });
+      }
+      const text = '휴대폰 페이지가 예전 것이에요. 휴대폰에서 새로 고침 하세요';
+      $('#sim-phone-mode').textContent = text;
+      if (open) $('#calib-mode').textContent = text;
       return;
     }
     const width = `${Math.min(100, (phone.amp || 0) / 4 * 100)}%`;
